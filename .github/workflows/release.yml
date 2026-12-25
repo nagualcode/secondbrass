@@ -1,12 +1,15 @@
 # Tests, builds, validates and packs the plug-in on macOS, Windows and Linux.
 #
 # A tag v1.2.3, or a run by hand with "publish" ticked, also makes the GitHub
-# release (the second makes the tag as well). A run by hand without it is a
-# rehearsal: the archives are attached to the run, nothing is published.
+# release (the second makes the tag as well). A run by hand without it, or a
+# push to the branch "rehearsal", is a rehearsal: the archives are attached to
+# the run, nothing is published.
 name: release
 
 on:
   push:
+    branches:
+      - rehearsal
     tags:
       - "v*"
   workflow_dispatch:
@@ -100,22 +103,25 @@ jobs:
 
       - name: Run tests
         shell: bash
-        run: cargo test --release --lib --no-default-features --features rt-paranoid --locked
+        run: cargo test --release --lib --no-default-features --features rt-paranoid --locked 2>&1 | tee "$RUNNER_TEMP/log.txt"
 
       # Same tests, but a sum that overflows stops them.
       - name: Run tests with a debug build's checks
         if: runner.os == 'Linux'
-        run: cargo test --profile checked --lib --no-default-features --features rt-paranoid --locked
+        shell: bash
+        run: cargo test --profile checked --lib --no-default-features --features rt-paranoid --locked 2>&1 | tee "$RUNNER_TEMP/log.txt"
 
       - name: How fast (printed, not enforced)
         shell: bash
         run: |
           cargo build --release --no-default-features --locked --bin secondbrass-render
-          target/release/secondbrass-render bench
+          target/release/secondbrass-render bench | tee speed.txt
+          text="$(cat speed.txt)"
+          echo "::notice title=Speed on ${{ matrix.name }}::${text//$'\n'/'%0A'}"
 
       - name: Build plugin bundles
         shell: bash
-        run: cargo truce build ${{ matrix.formats }} --target-cpu baseline --verbose
+        run: cargo truce build ${{ matrix.formats }} --target-cpu baseline --verbose 2>&1 | tee "$RUNNER_TEMP/log.txt"
 
       - name: Give the bundles their version
         if: runner.os == 'macOS'
@@ -153,15 +159,15 @@ jobs:
               curl -fsSL -o pv.zip "$PLUGINVAL/pluginval_Linux.zip"
               unzip -oq pv.zip
               sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers
-              xvfb-run -a -s "-screen 0 1400x1000x24" ./pluginval $how "../target/bundles/Second Brass.vst3" ;;
+              xvfb-run -a -s "-screen 0 1400x1000x24" ./pluginval $how "../target/bundles/Second Brass.vst3" 2>&1 | tee "$RUNNER_TEMP/log.txt" ;;
             macOS)
               curl -fsSL -o pv.zip "$PLUGINVAL/pluginval_macOS.zip"
               unzip -oq pv.zip
-              pluginval.app/Contents/MacOS/pluginval $how "$PWD/../target/bundles/Second Brass.vst3" ;;
+              pluginval.app/Contents/MacOS/pluginval $how "$PWD/../target/bundles/Second Brass.vst3" 2>&1 | tee "$RUNNER_TEMP/log.txt" ;;
             Windows)
               curl -fsSL -o pv.zip "$PLUGINVAL/pluginval_Windows.zip"
               7z x -y pv.zip > /dev/null
-              ./pluginval.exe $how "$(cygpath -w "$PWD/../target/bundles/Second Brass.vst3")" ;;
+              ./pluginval.exe $how "$(cygpath -w "$PWD/../target/bundles/Second Brass.vst3")" 2>&1 | tee "$RUNNER_TEMP/log.txt" ;;
           esac
 
       - name: Validate the CLAP
@@ -175,7 +181,7 @@ jobs:
             macOS) curl -fsSL "$from-macos-universal.tar.gz" | tar xz ;;
             Windows) curl -fsSL -o cv.zip "$from-windows.zip"; 7z x -y cv.zip > /dev/null ;;
           esac
-          "$(find . -name 'clap-validator*' -type f | head -1)" validate "../../target/bundles/Second Brass.clap"
+          "$(find . -name 'clap-validator*' -type f | head -1)" validate "../../target/bundles/Second Brass.clap" 2>&1 | tee "$RUNNER_TEMP/log.txt"
 
       - name: Validate the Audio Unit
         if: runner.os == 'macOS'
@@ -185,11 +191,11 @@ jobs:
           cp -R "target/bundles/Second Brass.component" "$HOME/Library/Audio/Plug-Ins/Components/"
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 2
-          auval -strict -v aumu ScBr JdSn
+          auval -strict -v aumu ScBr JdSn 2>&1 | tee "$RUNNER_TEMP/log.txt"
 
       - name: Build standalone application
         shell: bash
-        run: cargo build --release --locked --no-default-features --features standalone --bin secondbrass-standalone
+        run: cargo build --release --locked --no-default-features --features standalone --bin secondbrass-standalone 2>&1 | tee "$RUNNER_TEMP/log.txt"
 
       - name: Stage release payload
         shell: bash
@@ -274,6 +280,16 @@ jobs:
             dist/*.zip
             dist/*.tar.gz
           if-no-files-found: error
+
+      # Logs are for those who have signed in; notes on a run are for everybody.
+      - name: Say what went wrong
+        if: failure()
+        shell: bash
+        run: |
+          [ -f "$RUNNER_TEMP/log.txt" ] || exit 0
+          text="$(tail -c 5000 "$RUNNER_TEMP/log.txt")"
+          text="${text//'%'/'%25'}"; text="${text//$'\r'/}"; text="${text//$'\n'/'%0A'}"
+          echo "::error title=${{ matrix.name }}::$text"
 
   release:
     needs: [version, build]
