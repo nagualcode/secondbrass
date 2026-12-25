@@ -103,6 +103,8 @@ pub struct Drum {
     damp_left: u32,
     /// Extra damping from outside (the leader's fist).
     pub choke: f32,
+    /// How the dice lay when the wires were put on.
+    lie: Rng,
     snare: Option<Box<Snare>>,
     rng: Rng,
     who: Person,
@@ -196,6 +198,7 @@ impl Drum {
             damp: 0.0,
             damp_left: 0,
             choke: 0.0,
+            lie: rng.clone(),
             snare: (first > 0).then(|| Box::new(Snare::new(d, fs, 0.45, &mut rng))),
             rng,
             who,
@@ -261,7 +264,8 @@ impl Drum {
             }
         }
         if new_wires && self.snare.is_some() {
-            let mut r = Rng::new(0x5EED ^ (self.who.cents * 1000.0) as i64 as u64);
+            // Where they lie across the head is not the screw's business.
+            let mut r = self.lie.clone();
             if let Some(s) = self.snare.as_deref_mut() {
                 s.tighten(Snare::new(self.d, self.fs, f64::from(set.wires), &mut r));
             }

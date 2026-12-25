@@ -189,6 +189,12 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// Too much alike for one to be seen on the other.
+pub fn near(a: Color32, b: Color32) -> bool {
+    let d = |x: u8, y: u8| (i32::from(x) - i32::from(y)).pow(2);
+    d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b()) < 100 * 100
+}
+
 /// Chance that is the same every time: 0..1.
 pub fn hash(i: u32) -> f32 {
     let mut x = i.wrapping_mul(0x9E37_79B1) ^ 0x5bd1_e995;

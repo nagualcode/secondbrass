@@ -22,6 +22,11 @@ on:
 permissions:
   contents: write
 
+# A new rehearsal ends the one before it. Releases are left alone.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/rehearsal' }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -287,7 +292,9 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/log.txt" ] || exit 0
-          text="$(tail -c 5000 "$RUNNER_TEMP/log.txt")"
+          # A note holds some four thousand characters: what broke comes first.
+          broke="$(grep -aE "panicked at|FAILED|^error" -A2 "$RUNNER_TEMP/log.txt" | head -c 1800 || true)"
+          text="$broke"$'\n...\n'"$(tail -c 1500 "$RUNNER_TEMP/log.txt")"
           percent='%25'; nl='%0A'
           text="${text//%/$percent}"; text="${text//$'\r'/}"; text="${text//$'\n'/$nl}"
           echo "::error title=${{ matrix.name }}::$text"

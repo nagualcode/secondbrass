@@ -605,28 +605,30 @@ fn a_drum_can_be_tuned_while_it_rings() {
     ];
     for (n, (turn, a, b)) in turns.into_iter().enumerate() {
         for (from, to) in [(a, b), (b, a)] {
-            for stroke in [Stroke::Bass, Stroke::Snare, Stroke::Ting] {
+            // Wires part from the head and meet it again when they please: one
+            // moment is no evidence.
+            for (stroke, when) in [Stroke::Bass, Stroke::Snare, Stroke::Ting].into_iter().flat_map(|s| [20, 27, 35, 48, 61, 77, 100, 131].map(|w| (s, w))) {
                 let mut s = plain(&[]);
                 turn(&mut s, from);
                 let mut e = engine(48_000.0, &s);
                 e.strike(stroke, 0.8);
                 let (mut treble, mut before, mut seam, mut top) = (Treble::default(), 0.0f32, 0.0f32, 0.0f32);
                 for ms in 0..200 {
-                    if ms == 100 {
+                    if ms == when {
                         turn(&mut s, to);
                         e.set(&s);
                     }
                     for x in render(&mut e, 0.001) {
                         let t = treble.of(x);
-                        if ms < 100 {
+                        if ms < when {
                             top = top.max(x.abs());
-                            before = if ms < 65 { 0.0 } else { before.max(t) };
-                        } else {
+                            before = if ms + 35 < when { 0.0 } else { before.max(t) };
+                        } else if ms < when + 60 {
                             seam = seam.max(t);
                         }
                     }
                 }
-                assert!(seam < (3.0 * before).max(0.02 * top), "{n}, {stroke:?}, {from} to {to}: {before} -> {seam}, the stroke {top}");
+                assert!(seam < (3.0 * before).max(0.02 * top), "{n}, {stroke:?} after {when} ms, {from} to {to}: {before} -> {seam}, the stroke {top}");
             }
         }
     }
