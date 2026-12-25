@@ -163,7 +163,7 @@ What each one models, and why with these values, is in [docs/ACOUSTICS.md](docs/
 
 **Band** (`band.rs`). It decides who plays a key: is it part of a chord (within 45 ms of the first key), is it where a held voice goes next, or does it need somebody new. Before changing a rule, read the tests at the end of the file; each is named after what somebody at a keyboard expects.
 
-**Player** (`player.rs`). Turns notes into a `Gesture` once per turn. All chance comes from a seeded generator: the same notes give the same take.
+**Player** (`player.rs`). Turns notes into a `Gesture` once per turn. All chance comes from a seeded generator: the same notes give the same take. Knobs and wheels leap, people do not: `Mood` and `hands` follow them in some 15 ms, and whatever only matters when a note begins or ends (`settles`, `falls`, `tuck`) is taken down at that moment and left alone until the next.
 
 **Horns** (`horn.rs`, `mouth.rs`, `brass.rs`). A mass on a spring, pushed outwards by the breath, lets air into a cup; the cup and the throat are two lumps, the tube is a delay, the bell a small bank of resonances that says what comes back and another that says what gets out. On its way out a wave passes sixteen short sections in which its crest gains on its trough. Four horns run side by side in one `Pack`.
 
@@ -246,7 +246,7 @@ Factory presets are `factory/<Category>/<Name>.preset`: a name, a comment, and a
 
 | Gate | What it guards |
 |---|---|
-| `src/tests.rs` | the plug-in as a host sees it: tuning at three sample rates, loud is bright, attacks, slurs, bends, pedals, channels, drums on time, panic, sleep, state, nonsense from controllers, the same result for every block size, nothing above the ceiling, no tick from anything one can turn, every preset |
+| `src/tests.rs` | the plug-in as a host sees it: tuning at three sample rates, loud is bright, attacks, slurs, bends, shakes, pedals, channels, drums on time, panic, sleep, state, nonsense from controllers, the same result for every block size, nothing above the ceiling, no tick from anything one can turn, every preset |
 | `--features rt-paranoid` | no allocation in the audio thread, and a test that the checker would notice one |
 | `--profile checked` | the same tests with overflow checks and debug assertions |
 | tests in `dsp/*` | filters against what they were computed from, modes against theory, horns that fall silent when left alone, notes that follow one another without a tick |

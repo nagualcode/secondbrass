@@ -233,6 +233,25 @@ impl Mouth {
         (f64::from(n) * C * 0.5 * (1.0 / f64::from(aim) - 1.0 / open)) as f32
     }
 
+    /// The other way round: what resonance `n` plays with so much tube.
+    pub fn sounds(&self, n: u8, tube: f32, d: f32) -> f32 {
+        let open = self.spec.open[usize::from(n) - 1];
+        let aim = (1.0 / (f64::from(tube) * 2.0 / (f64::from(n) * C) + 1.0 / open)) as f32;
+        (0..2).fold(aim, |f, _| aim / tuning::aim(self.horn, key_of(f), d))
+    }
+
+    /// Whether a note bent to this key has left resonance `n` below: there is
+    /// not that little tube.
+    pub fn leaves(&self, n: u8, key: f32) -> bool {
+        self.resonance(key) > n
+    }
+
+    /// Whether lips can be thrown from this resonance to the next. At the
+    /// bottom that is a fifth or an octave away.
+    pub fn shakes(&self, n: u8) -> bool {
+        (3..self.spec.open.len()).contains(&usize::from(n))
+    }
+
     /// The resonance to go on with while the pitch moves to `f`: the same as
     /// long as there is tube for it.
     pub fn follow(&self, n: u8, f: f32, d: f32) -> u8 {

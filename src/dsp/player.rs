@@ -41,6 +41,43 @@ impl Default for Style {
     }
 }
 
+/// Knobs, wheels and pedals come in steps, and sometimes in leaps; people do
+/// not. They follow in two goes of this many seconds.
+const FOLLOWS: f32 = 0.007;
+/// Semitones a second that take the valves as far as a slur does.
+const HURRY: f32 = 60.0;
+
+impl Style {
+    /// Part of the way to `to`. What counts only when a note begins or ends
+    /// is there at once, and so is the growl, which the hands see to.
+    fn lean(&mut self, to: &Self, k: f32) {
+        let was = *self;
+        *self = *to;
+        for (x, was) in [(&mut self.blow, was.blow), (&mut self.vibrato, was.vibrato), (&mut self.rate, was.rate), (&mut self.swell, was.swell), (&mut self.loose, was.loose), (&mut self.air, was.air), (&mut self.edge, was.edge), (&mut self.pitch, was.pitch)] {
+            *x = was + k * (*x - was);
+        }
+    }
+}
+
+/// How everybody plays just now, on the way to how they were told to.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Mood([Style; 2]);
+
+impl Mood {
+    /// At once: there is nobody to hear it.
+    pub fn set(&mut self, to: &Style) {
+        self.0 = [*to; 2];
+    }
+
+    /// `dt` later.
+    pub fn follow(&mut self, to: &Style, dt: f32) -> Style {
+        let [half, there] = &mut self.0;
+        half.lean(to, dt / FOLLOWS);
+        there.lean(half, dt / FOLLOWS);
+        *there
+    }
+}
+
 /// What the hands and feet at the keyboard are doing right now.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Live {
@@ -55,6 +92,15 @@ pub struct Live {
 impl Default for Live {
     fn default() -> Self {
         Self { bend: 0.0, wheel: 0.0, press: 0.0, breath: 1.0 }
+    }
+}
+
+impl Live {
+    fn lean(&mut self, to: &Self, k: f32) {
+        self.bend += k * (to.bend - self.bend);
+        self.wheel += k * (to.wheel - self.wheel);
+        self.press += k * (to.press - self.press);
+        self.breath += k * (to.breath - self.breath);
     }
 }
 
@@ -97,7 +143,7 @@ pub struct Gesture {
     pub to: f32,
     pub leap: f32,
     pub way: f32,
-    /// Everything that is not the note: vibrato, bends, bad ears.
+    /// Everything that is not the note: vibrato, bad ears.
     pub cents: f32,
     /// 0 pp, 1 mf, 2 ff.
     pub strength: f32,
@@ -105,7 +151,7 @@ pub struct Gesture {
     pub breath: f32,
     /// 0: the tongue is in the way.
     pub tongue: f32,
-    /// How far up towards the next resonance a shake has thrown the lips.
+    /// How far up a shake has got: from half way on it is another note.
     pub shake: f32,
     pub growl: f32,
     pub voice: f32,
@@ -164,8 +210,8 @@ pub struct Player {
     pub rings: bool,
     /// Key and velocity of the note behind the tongue.
     next: [f32; 2],
-    /// What the hands do, as the horn has it.
-    hands: Live,
+    /// What the hands do, half way to the horn, and as it has it.
+    hands: [Live; 2],
     // The note.
     key: f32,
     vel: f32,
@@ -199,6 +245,18 @@ pub struct Player {
     habit: f32,
     fallen: f32,
     drop: f32,
+    /// As it was when the note was let go of, when it began, and when the
+    /// slur did: the time a fall takes, the time a scoop takes, and how much
+    /// of the breath a slide hides.
+    falls: f32,
+    settles: f32,
+    tuck: f32,
+    bent: f32,
+    /// Whether the wheel has them shaking, how far up they are, and how much
+    /// room that leaves for vibrato.
+    shaking: bool,
+    thrown: f32,
+    sway: f32,
     /// Whether the last note fell, or stopped.
     pub now: Gesture,
 }
@@ -222,7 +280,7 @@ impl Player {
             state: State::Silent,
             rings: false,
             next: [60.0, 0.7],
-            hands: Live::default(),
+            hands: [Live::default(); 2],
             key: 60.0,
             vel: 0.7,
             from: 60.0,
@@ -250,6 +308,13 @@ impl Player {
             voice: 0.0,
             habit,
             fallen: 0.0,
+            falls: 0.0,
+            settles: 0.05,
+            tuck: 0.0,
+            bent: 0.0,
+            shaking: false,
+            thrown: 0.0,
+            sway: 1.0,
             drop: 0.0,
             now: Gesture::default(),
         }
@@ -318,6 +383,7 @@ impl Player {
                     self.state = State::Leaving;
                     self.gone = 0.0;
                     self.fallen = 0.0;
+                    self.falls = style.fall;
                     self.drop = if style.fall > 0.0 && self.since > 0.05 { style.fall * self.manner.fall * (0.8 + 0.4 * self.rng.uniform() as f32) } else { 0.0 };
                 }
             }
@@ -333,6 +399,7 @@ impl Player {
                     let [quick, slow] = self.manner.slur;
                     let time = |k: usize| quick[k] * (slow[k] / quick[k]).powf(style.slide);
                     self.time = (time(0) + (time(1) - time(0)) * far) * (0.9 + 0.2 * self.rng.uniform() as f32);
+                    self.tuck = self.manner.tuck * (1.0 - style.slide).powi(2);
                     self.scoop = 0.0;
                     self.state = State::Blowing;
                     return;
@@ -360,8 +427,11 @@ impl Player {
         self.mood = 0.12 * self.rng.gauss().clamp(-2.0, 2.0);
         self.miss = (6.0 + 26.0 * style.loose) * self.rng.gauss().clamp(-1.8, 1.2);
         self.scoop = style.scoop * self.manner.scoop * (0.55 + 0.45 * self.rng.uniform() as f32) * (0.4 + 0.6 * vel);
+        self.settles = 0.045 + 0.05 * style.scoop;
         self.pace = 0.93 + 0.14 * self.rng.uniform() as f32;
         self.vib = 0.0;
+        self.shake = 0.0;
+        self.thrown = 0.0;
         self.since = 0.0;
         self.accent = 0.42 * style.attack * (0.35 + 0.65 * vel);
         self.tongue = 0.0;
@@ -387,21 +457,18 @@ impl Player {
                 i += 1;
             }
         }
-        // Wheels and pedals come in steps, and sometimes in leaps; people do
-        // not.
         let mut want = *live;
         want.press = (style.growl + live.press).min(1.0);
-        let k = (dt / 0.010).min(1.0);
         if self.now.sounding {
-            let h = &mut self.hands;
-            h.bend += k * (want.bend - h.bend);
-            h.wheel += k * (want.wheel - h.wheel);
-            h.press += k * (want.press - h.press);
-            h.breath += k * (want.breath - h.breath);
+            let k = dt / FOLLOWS;
+            let [half, there] = &mut self.hands;
+            half.lean(&want, k);
+            there.lean(half, k);
         } else {
-            self.hands = want;
+            self.hands = [want; 2];
+            self.bent = want.bend;
         }
-        let live = self.hands;
+        let live = self.hands[1];
         let mut start = false;
         if let State::Ready(left) = self.state {
             if left <= 0.0 {
@@ -421,7 +488,7 @@ impl Player {
         let (want, time) = match self.state {
             State::Ready(_) => (1.0, 0.004),
             State::Blowing => (1.0, 0.0022 + 0.030 * (1.0 - style.attack).powi(2)),
-            _ if self.drop > 0.0 => (0.0, 0.10 + 0.25 * style.fall),
+            _ if self.drop > 0.0 => (0.0, 0.10 + 0.25 * self.falls),
             _ => (0.0, 0.016),
         };
         self.breath += (1.0 - exp(-dt / time)) * (want - self.breath);
@@ -439,17 +506,22 @@ impl Player {
             self.way = (self.way + dt / self.time).min(1.0);
             let mid = (std::f32::consts::PI * self.way).sin();
             leak = self.manner.leak * mid;
-            tuck = 1.0 - self.manner.tuck * (1.0 - style.slide).powi(2) * mid * mid;
+            tuck = 1.0 - self.tuck * mid * mid;
         }
+        // A bent note is the note that it is bent to. In a hurry, valves are
+        // half way down in between.
+        let rush = (live.bend - self.bent).abs() / dt;
+        self.bent = live.bend;
+        leak = f32::max(leak, self.manner.leak * (rush / HURRY).min(1.0));
         self.since += dt;
         self.accent *= exp(-dt / 0.055);
-        let mut key = self.pitch();
-        let scoop = self.scoop * exp(-self.since / (0.045 + 0.05 * style.scoop));
+        let mut key = self.pitch() + live.bend;
+        let scoop = self.scoop * exp(-self.since / self.settles);
         key -= scoop;
         if self.state == State::Leaving {
             self.gone += dt;
             if self.drop > 0.0 {
-                let u = self.gone / (0.16 + 0.30 * style.fall);
+                let u = self.gone / (0.16 + 0.30 * self.falls);
                 self.fallen = self.drop * u * u / (0.35 + 0.65 * u);
                 key -= self.fallen;
             }
@@ -463,23 +535,28 @@ impl Player {
         self.drift[0] += k * (self.rng.gauss() * self.restless - self.drift[0]);
         self.drift[1] += k * (self.drift[0] - self.drift[1]);
         let loose = 0.25 + 0.75 * style.loose;
-        let mut cents = style.pitch + self.miss + loose * (self.seat + 6.0 * self.drift[1]) + 100.0 * live.bend;
+        let mut cents = style.pitch + self.miss + loose * (self.seat + 6.0 * self.drift[1]);
         // As still as in a laboratory with Loose where it is at first; a
         // machine with none of it.
         let still = (style.loose / 0.35).min(0.45 + 0.55 * style.loose / 0.35);
         let [puff, lips] = self.tremor.each_mut().map(|t| still * t.run(&mut self.rng, &self.trembles));
         cents += self.manner.tremble[1] * lips;
+        // Past the middle, the wheel shakes: up to the resonance above and
+        // back, as long on one as on the other, and the faster the further.
+        // Not on the way to another note, and not when it has been let go of.
+        self.shaking = live.wheel > if self.shaking { 0.50 } else { 0.58 };
+        self.shake = if self.shaking && self.way >= 1.0 && self.state == State::Blowing { (self.shake + dt * self.pace * (4.4 + 2.4 * live.wheel)).fract() } else { 0.0 };
+        let up = 0.5 - 0.5 * (TAU * self.shake).cos();
+        if self.state == State::Blowing {
+            self.thrown += (up - self.thrown).clamp(-dt / 0.030, dt / 0.030);
+        }
+        self.sway += (f32::from(!self.shaking) - self.sway).clamp(-dt / 0.060, dt / 0.060);
         // Vibrato: once the note is there. The wheel asks for more.
-        let deep = style.vibrato * self.manner.vibrato + 34.0 * (live.wheel * 2.0).min(1.0) * self.manner.vibrato.max(0.5);
+        let deep = (style.vibrato * self.manner.vibrato + 34.0 * (live.wheel * 2.0).min(1.0) * self.manner.vibrato.max(0.5)) * self.sway;
         let grown = ((self.since - 0.22) / 0.35).clamp(0.0, 1.0);
         self.vib = (self.vib + dt * style.rate * self.pace * (1.0 + 0.03 * self.drift[1])).fract();
         let wave = (TAU * self.vib).sin();
         cents += deep * grown * wave;
-        // Past the middle, the wheel shakes: the lips jump to the resonance
-        // above and back.
-        let shaking = ((live.wheel - 0.55) / 0.2).clamp(0.0, 1.0);
-        self.shake = (self.shake + dt * (6.3 * self.pace)).fract();
-        let shake = if shaking > 0.0 { shaking * pow(0.5 - 0.5 * (TAU * self.shake).cos(), 0.7) } else { 0.0 };
         // A voice below the note, never quite in tune with it.
         let growl = live.press;
         let sung = super::mouth::hz(key) * 0.5;
@@ -496,14 +573,14 @@ impl Player {
         let gate = (bellows * 12.0).min(1.0);
         self.now = Gesture {
             key,
-            to: self.key,
+            to: self.key + live.bend,
             leap: (self.key - self.from).abs(),
             way: self.way,
             cents,
             strength,
             breath: self.breath * (1.0 + self.accent) * gate * (1.0 + self.manner.tremble[0] * puff),
             tongue: self.tongue * tuck,
-            shake,
+            shake: self.thrown,
             growl,
             voice: self.voice,
             leak,

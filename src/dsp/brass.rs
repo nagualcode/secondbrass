@@ -23,6 +23,9 @@ struct Lip {
     /// What is left of the last note's end before that, s.
     hush: f32,
     over: bool,
+    /// Thrown to the resonance above by a shake, or on the way there or back.
+    up: bool,
+    thrown: bool,
 }
 
 /// The ear corrects no further than this, cents.
@@ -32,6 +35,12 @@ const EAR: f32 = 60.0;
 const HUSH: f32 = SHUTS + SHUT;
 const SHUT: f32 = 0.0015;
 const SHARE: f32 = 0.6;
+/// How much of the next note is there at once when lips are thrown to it by a
+/// shake, and how much of the breath gives way.
+const THROWN: [f32; 2] = [0.85, 0.6];
+/// Where lips cannot be thrown anywhere, hands shake the horn: by so many
+/// cents.
+const WAG: f32 = 110.0;
 /// A horn that still says this much, Pa, is shut before the next note. Not
 /// much: there is more in the tube than gets out of it.
 pub const RINGS: f32 = 0.004;
@@ -42,7 +51,7 @@ const SHUTS: f32 = 0.003;
 
 impl Lip {
     fn new(h: Horn) -> Self {
-        Self { mouth: Mouth::of(h), n: 4, ear: 0.0, grip: 1.0, lost: 0.0, at: 0.0, tube: 0.0, pause: 0.0, hush: 0.0, over: false }
+        Self { mouth: Mouth::of(h), n: 4, ear: 0.0, grip: 1.0, lost: 0.0, at: 0.0, tube: 0.0, pause: 0.0, hush: 0.0, over: false, up: false, thrown: false }
     }
 
     /// The resonance for the end of a slur. Valves have one for every key.
@@ -62,18 +71,26 @@ impl Lip {
         self.over &= g.way < 1.0 && !g.start;
         // Half way through a slur the lips take the next step of the ladder,
         // if that is where the new note is.
-        // It takes a moment, for which the horn is shut.
+        // It takes a moment, for which the horn is shut. A shake is the same
+        // with nobody's fingers moving, up a step and down again; and so is a
+        // note that is bent up and away.
+        let up = if g.falling { self.up } else { g.shake > 0.5 && g.way >= 1.0 && m.shakes(self.n) };
         let mut step = false;
         if g.start {
             self.hush = 0.0;
         } else if self.hush > 0.0 {
             self.hush -= dt;
             step = self.hush <= 0.0;
-        } else if g.way < 1.0 && g.way >= 0.5 && self.step(g, s) != self.n {
-            self.hush = HUSH;
+        } else if g.way >= 1.0 && up != self.up {
+            (self.hush, self.thrown) = (HUSH, true);
+        } else if g.way < 1.0 && g.way >= 0.5 && (self.up || self.step(g, s) != self.n) || g.way >= 1.0 && !g.falling && g.tongue > 0.5 && m.leaves(self.n, g.to) {
+            (self.hush, self.thrown) = (HUSH, false);
         }
-        if g.start || step {
-            self.n = if step { self.step(g, s) } else { m.resonance(g.key) };
+        if step && self.thrown {
+            self.up = up;
+        } else if g.start || step {
+            self.up = false;
+            self.n = if step { self.step(g, s) } else { m.resonance(g.to) };
             self.ear *= 0.5;
             self.grip = 1.0;
             self.lost = 0.0;
@@ -84,22 +101,29 @@ impl Lip {
         if g.way >= 1.0 && self.hush <= 0.0 {
             self.n = m.follow(self.n, f0, d);
         }
-        let f = f0 * exp2(g.cents / 1200.0);
-        // A fall lets the lips go and the tube only half follow: down the
-        // stairs, not down the banister.
-        let mut b = m.breath(f, d);
-        let start = (g.start || step).then(|| m.attack(f, &b, if step { SHARE } else { 0.18 + 0.70 * s.attack }));
-        self.pause = if step { 1.0 } else { self.pause * exp(-dt / 0.006) };
-        b.pressure *= g.breath * (1.0 - self.pause);
-        b.width *= g.tongue * (1.0 - self.pause);
-        b.open = if self.hush > 0.0 { (self.hush - SHUT).max(0.0) / (HUSH - SHUT) } else { open(g.tongue) * (1.0 - self.pause) };
-        let up = f32::from(self.n + 1) / f32::from(self.n);
-        b.lips *= self.grip * (1.0 + g.shake * (up * 1.03 - 1.0));
+        let wag = if self.up || m.shakes(self.n) { 0.0 } else { WAG * g.shake };
+        let f = f0 * exp2((g.cents + wag) / 1200.0);
         let want = m.tube(self.n, f * exp2(self.ear / 1200.0), d);
         // An arm moves at a few metres a second, a valve at once.
         let most = if m.horn == Horn::Trombone { 9.0 } else { 40.0 } * dt;
         // Between two notes the tongue hides it, and there is time.
         self.tube = if g.start || step { want } else { self.tube + (want - self.tube).clamp(-most, most) };
+        // The tube knows nothing of a shake.
+        let f = if self.up { m.sounds(self.n + 1, self.tube, d) } else { f };
+        // A fall lets the lips go and the tube only half follow: down the
+        // stairs, not down the banister.
+        let mut b = m.breath(f, d);
+        let share = match (step, self.thrown) {
+            (true, true) => THROWN[0],
+            (true, false) => SHARE,
+            _ => 0.18 + 0.70 * s.attack,
+        };
+        let start = (g.start || step).then(|| m.attack(f, &b, share));
+        self.pause = if step { if self.thrown { THROWN[1] } else { 1.0 } } else { self.pause * exp(-dt / 0.006) };
+        b.pressure *= g.breath * (1.0 - self.pause);
+        b.width *= g.tongue * (1.0 - self.pause);
+        b.open = if self.hush > 0.0 { (self.hush - SHUT).max(0.0) / (HUSH - SHUT) } else { open(g.tongue) * (1.0 - self.pause) };
+        b.lips *= self.grip;
         self.at = f;
         b.extra = self.tube;
         b.leak = g.leak;
@@ -140,7 +164,7 @@ pub struct Section {
     pub horns: [Horn; LANES],
     pub players: [Player; LANES],
     lips: [Lip; LANES],
-    breath: [Breath; LANES],
+    pub breath: [Breath; LANES],
     pub now: [Gesture; LANES],
     rung: [f32; LANES],
     fade: f32,

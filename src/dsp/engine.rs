@@ -13,7 +13,7 @@ use super::four::F4;
 use super::glue::{Glue, ceiling};
 use super::horn::{FINE, LANES};
 use super::kit::{Kit, PIECES, Stroke, Tone};
-use super::player::Style;
+use super::player::{Mood, Style};
 use super::space::{Place, Space};
 use super::upsample::Upsampler;
 
@@ -172,6 +172,7 @@ pub struct Engine {
     /// to what is set.
     away: f32,
     lean: f32,
+    mood: Mood,
     // The last turn, and how much of it the host has had.
     out: [[f32; TURN]; 2],
     used: usize,
@@ -204,6 +205,7 @@ impl Engine {
             gain: 1.0,
             away: 0.0,
             lean: 0.0,
+            mood: Mood::default(),
             out: [[0.0; TURN]; 2],
             used: TURN,
             tick: 0,
@@ -239,6 +241,9 @@ impl Engine {
         }
         self.set = *s;
         self.band.roll_call(&s.rules, &s.style);
+        if self.band.is_idle() {
+            self.mood.set(&s.style);
+        }
         self.arrange();
         if self.fresh || self.is_asleep() {
             // Nobody hears it: no need to walk.
@@ -446,6 +451,7 @@ impl Engine {
         if self.band.falls {
             style.fall = style.fall.max(0.8);
         }
+        let style = self.mood.follow(&style, TURN as f32 / self.fs);
         let rules = self.set.rules;
         self.away += WALK * (self.set.aim - self.away);
         let mut bus = [F4::default(); FINE];
@@ -512,7 +518,8 @@ impl Engine {
             send[0][i] = y[2];
             send[1][i] = y[3];
         }
-        self.space.run([&send[0], &send[1]], l, r, self.room, since);
+        let [a, b] = &mut send;
+        self.space.run([a, b], l, r, self.room, since);
         self.lean += WALK * (self.set.glue - self.lean);
         self.glue.run(l, r, self.lean);
         for x in l.iter_mut().chain(r.iter_mut()) {

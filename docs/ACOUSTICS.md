@@ -284,7 +284,16 @@ together [ART].
 - **Out of tune.** A seat of its own (7 cents, standard deviation), a start that
   misses by 6 to 32 cents depending on *Loose* and is put right in 85 ms, and a mind
   that wanders.
-- **Shake.** The lips are thrown to the next resonance and back, 6.3 times a second.
+- **Shake.** The lips take a step of the ladder, as in a slur, and the fingers stay
+  where they are: as long above as on the note, six to seven times a second. That is
+  a fourth low down and a whole tone high up. Where it would be a fifth or more, the
+  horn itself is shaken, by a semitone; a tenor has a jaw, for one and a half.
+- **Bends.** A bent note is the note that it is bent to, tube, lips and all, and where
+  that has a resonance of its own the lips take the step. Falls go down the ladder
+  without being asked.
+- **Knobs, wheels and pedals** come in steps and leaps, and people do not: they follow
+  in two goes of 7 ms. What only matters when a note begins or ends is left alone in
+  between.
 - **Growl.** A voice an octave below the note, 4½ % off, that opens and shuts the
   breath. Two pitches in one pipe do the rest.
 - **The sousaphone** lets go of a note a little by itself: bass lines are plucked,
@@ -336,9 +345,9 @@ of fourteen sizes up to an octave from every other key, at two [MEASURED]:
 
 | | Notes astray | Slurs that end more than 15 cents off |
 |---|---|---|
-| Trumpet | 0 of 288 | 0 of 400 |
+| Trumpet | 0 of 288 | 1 of 400, by 22 cents |
 | Trombone | 0 of 336 | 0 of 464 |
-| Sousaphone | 10 of 296, D1 to F1, rough rather than wrong | 20 of 380, nearly all below B1, by up to 26 cents |
+| Sousaphone | 9 of 296, D1 to F1, rough rather than wrong | 18 of 380, nearly all below B1, by up to 28 cents |
 | Tenor | 0 of 136 | 0 of 408 |
 
 **Nothing ticks.** Above 5 kHz, the seam between two notes against the louder of the
@@ -353,9 +362,16 @@ blares half way, or the accent of a tongued note:
 | The same, tenor | 274 | +1 | +3 | +6 |
 | 10 to 120 ms after the last has stopped, all four | 1704 | −8 to 0 | +7 | +11 |
 
-The same with everything on the panel, the wheels and the pedals moved all the way at
-once in the middle of a chord, and with drums that are tuned while they ring: tested
+The same with every knob, wheel and pedal moved all the way at once, in the middle of a
+chord and in the middle of a fall, and with drums that are tuned while they ring: tested
 on every build.
+
+**Bends and shakes.** Two semitones up, at once, on every key: the new pitch is there within
+12 cents after 25 ms on the trumpet, 35 on the trombone and 40 to 70 on the sousaphone,
+medians, and what it sounds like then is within 0.7 dB rms of the same note played
+straight. On the way the treble sticks out by 5 dB on the trumpet, and by 12 at worst. A
+shake has 43 to 50 % of its time on the note itself, and no more treble than the brighter
+of its two notes, give or take 4 dB [MEASURED].
 
 **Peaks.** Only the strengths of the harmonics were ever fitted, not how they lie to each
 other. How far the crest of the wave stands above its level depends on both, dB within
@@ -498,6 +514,11 @@ All have run out.
 
 - **A slur as a straight way from one note to the other, lips and all.** Every
   resonance in between is a place to stay, and one slur in nine stayed.
+- **A shake as a pull on the lips.** They went up and stayed: a resonance that sounds
+  does not need them to be tuned to it. What was called a shake was the wrong note.
+- **A bend as more or less of the same tube,** also where there was no tube left to take
+  away. A trumpet bent from E4 to F♯4 blared for a fifth of a second, 29 dB above its own
+  treble.
 - **A new key under the last note.** Pitch, holes and strength changed at once and the
   tongue only came after: the tenor ticked, up to 43 dB above its own treble.
 - **New wires under a ringing snare.** They began at rest, under a head that was not,

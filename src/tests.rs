@@ -279,6 +279,84 @@ fn bend_wheel_and_pedals_do_their_jobs() {
     assert!(shut < 0.02 * open, "{open} -> {shut}");
 }
 
+/// Where a note is from one hundredth of a second to the next, semitones from
+/// `key`.
+fn track(x: &[f32], fs: f64, key: f64) -> Vec<f64> {
+    let p = fs / hz(key);
+    let n = (2.5 * p).max(0.010 * fs) as usize;
+    let (lo, hi) = ((p / 1.9) as usize, (p / 0.7) as usize);
+    x.chunks_exact((0.01 * fs) as usize)
+        .enumerate()
+        .map_while(|(i, c)| x.get(i * c.len()..i * c.len() + n + hi))
+        .map(|w| {
+            let like = |k: usize| w[..n].iter().zip(&w[k..k + n]).map(|(a, b)| f64::from(a * b)).sum::<f64>() / w[k..k + n].iter().map(|x| f64::from(x * x)).sum::<f64>().sqrt().max(1e-9);
+            let best = (lo..hi).max_by(|a, b| like(*a).total_cmp(&like(*b))).expect("a lag");
+            12.0 * (p / best as f64).log2()
+        })
+        .collect()
+}
+
+/// Past the middle the wheel shakes: as long on the note as on the resonance
+/// above it, and on nothing in between. Where that is too far away the horn is
+/// shaken instead, and the tenor has a jaw.
+#[test]
+fn a_shake_goes_up_and_comes_back() {
+    let fs = 48_000.0;
+    let run = |role: f64, key: u8, vel: f32| {
+        let mut e = engine(fs, &plain(&[("role", role), ("voicing", 1.0), ("octaves", 0.0)]));
+        e.control(1, 1.0);
+        e.note_on(key, vel, 0);
+        let t = track(&render(&mut e, 1.5)[9_600..], fs, f64::from(key));
+        let part = |f: &dyn Fn(f64) -> bool| t.iter().filter(|x| f(**x)).count() as f64 / t.len() as f64;
+        (part(&|x| x.abs() < 0.8), part(&|x| x > 1.4), t)
+    };
+    for (role, keys, step) in [(2.0, [63u8, 66, 70, 74, 77], [5.0, 4.0, 3.9, 3.2, 2.7]), (3.0, [50, 53, 58, 62, 65], [5.0, 5.0, 3.9, 3.2, 2.7])] {
+        for (key, step) in keys.into_iter().zip(step) {
+            for vel in [0.4, 0.9] {
+                let (down, up, t) = run(role, key, vel);
+                assert!(down > 0.33 && up > 0.33 && down + up > 0.85, "role {role} key {key} at {vel}: {down:.2} down, {up:.2} up, {t:.1?}");
+                let mut above: Vec<f64> = t.into_iter().filter(|x| *x > 1.4).collect();
+                above.sort_by(f64::total_cmp);
+                let mid = above[above.len() / 2];
+                assert!((mid - step).abs() < 1.3, "role {role} key {key} at {vel}: up by {mid:.1}, not {step}");
+            }
+        }
+    }
+    for (role, key) in [(3.0, 44), (4.0, 58), (5.0, 34)] {
+        let (_, _, t) = run(role, key, 0.7);
+        let (lo, hi) = t.iter().fold((9.0f64, -9.0f64), |(a, b), x| (a.min(*x), b.max(*x)));
+        assert!(lo.abs() < 0.4 && (0.7..2.0).contains(&hi), "role {role} key {key}: {lo:.1} to {hi:.1}");
+    }
+}
+
+/// A bent note is the note that it is bent to, also where that has a
+/// resonance of its own; and it does not blare on the way.
+#[test]
+fn a_bend_arrives() {
+    use crate::dsp::brass::tests::Treble;
+    let fs = 48_000.0;
+    for (role, keys) in [(2.0, [57u8, 58, 64, 70, 76]), (3.0, [46, 52, 57, 58, 62]), (4.0, [47, 55, 59, 63, 70]), (5.0, [33, 34, 40, 45, 50])] {
+        for key in keys {
+            for bend in [-1.0, 1.0] {
+                let mut e = engine(fs, &plain(&[("role", role), ("voicing", 1.0), ("octaves", 0.0)]));
+                e.note_on(key, 0.6, 0);
+                let mut treble = Treble::default();
+                let mut most = |x: &[f32]| x.iter().fold(0.0f32, |m, x| m.max(treble.of(*x)));
+                render(&mut e, 0.3);
+                let before = most(&render(&mut e, 0.2));
+                e.band.set_bend(0, bend);
+                let on_the_way = most(&render(&mut e, 0.25));
+                let there = render(&mut e, 0.5);
+                let after = most(&there);
+                let to = f64::from(key) + 2.0 * f64::from(bend);
+                let off = cents(pitch(&there, fs, hz(to)), to);
+                assert!(off.abs() < 20.0, "role {role}, {key} bent to {to}: {off:+.0} cents off");
+                assert!(on_the_way < 5.0 * before.max(after), "role {role}, {key} bent to {to}: {before} -> {on_the_way} -> {after}");
+            }
+        }
+    }
+}
+
 /// Hosts that begin by sending zeros do not mute the band; a player who
 /// stops blowing does.
 #[test]
@@ -634,50 +712,79 @@ fn a_drum_can_be_tuned_while_it_rings() {
     }
 }
 
-/// A knob, a wheel or another place, all the way at once, in the middle of a
-/// chord: above five kilohertz that is hardly more than the chord itself.
+/// A knob, a wheel, a pedal or another place, all the way at once: in the
+/// middle of a chord, and while the chord falls off. Above five kilohertz
+/// that is hardly more than there would have been without it.
 #[test]
 fn nothing_one_can_turn_ticks() {
     use crate::dsp::brass::tests::Treble;
-    type Turn = (&'static str, fn(&mut Engine, &mut Settings, bool));
-    let turns: [Turn; 11] = [
+    use crate::dsp::space::Place;
+    type Turn = fn(&mut Engine, &mut Settings, bool);
+    const CHORD: [u8; 6] = [41, 58, 62, 65, 70, 74];
+    let people: [(&str, Turn); 19] = [
+        ("blow", |_, s, up| s.style.blow = if up { 1.0 } else { -1.0 }),
+        ("tongue", |_, s, up| s.style.attack = f32::from(up)),
+        ("slide", |_, s, up| s.style.slide = f32::from(up)),
+        ("scoop", |_, s, up| s.style.scoop = f32::from(up)),
+        ("fall", |_, s, up| s.style.fall = f32::from(up)),
+        ("vibrato", |_, s, up| s.style.vibrato = 50.0 * f32::from(up)),
+        ("rate", |_, s, up| (s.style.vibrato, s.style.rate) = (30.0, if up { 8.0 } else { 3.0 })),
+        ("growl", |_, s, up| s.style.growl = f32::from(up)),
+        ("swell", |_, s, up| s.style.swell = f32::from(up)),
+        ("loose", |_, s, up| s.style.loose = f32::from(up)),
+        ("air", |_, s, up| s.style.air = f32::from(up)),
+        ("brass", |_, s, up| s.style.edge = 2.0 * f32::from(up)),
+        ("concert pitch", |_, s, up| s.style.pitch = if up { 50.0 } else { -50.0 }),
+        ("bend", |e, _, up| e.band.set_bend(0, f32::from(up))),
+        ("bend down", |e, _, up| e.band.set_bend(0, -f32::from(up))),
+        ("wheel", |e, _, up| e.control(1, 0.5 * f32::from(up))),
+        ("pressure", |e, _, up| e.band.set_pressure(0, f32::from(up))),
+        ("breath", |e, _, up| e.control(11, if up { 1.0 } else { 0.3 })),
+        ("soft pedal", |e, _, up| e.control(67, f32::from(up))),
+    ];
+    let desk: [(&str, Turn); 8] = [
         ("glue", |_, s, up| s.glue = f32::from(up)),
-        ("place", |_, s, up| s.place = if up { crate::dsp::space::Place::Bridge } else { crate::dsp::space::Place::Studio }),
+        ("place", |_, s, up| s.place = if up { Place::Bridge } else { Place::Studio }),
         ("room", |_, s, up| s.room = f32::from(up)),
         ("aim", |_, s, up| s.aim = f32::from(up)),
         ("distance", |_, s, up| s.far = f32::from(up)),
         ("level", |_, s, up| s.level = [1.0 + f32::from(up); SECTIONS]),
         ("pan", |_, s, up| s.pan = [f32::from(up) - 0.5; SECTIONS]),
-        ("growl", |_, s, up| s.style.growl = f32::from(up)),
-        ("bend", |e, _, up| e.band.set_bend(0, f32::from(up))),
-        ("bend down", |e, _, up| e.band.set_bend(0, -f32::from(up))),
-        ("breath", |e, _, up| e.control(11, if up { 1.0 } else { 0.3 })),
+        ("output", |_, s, up| s.gain = 1.0 + f32::from(up)),
     ];
-    for (name, turn) in turns {
-        for up in [true, false] {
-            let mut s = plain(&[]);
-            let mut e = Engine::new(48_000.0);
-            turn(&mut e, &mut s, !up);
-            e.set(&s);
-            for key in [41, 58, 62, 65, 70, 74] {
-                e.note_on(key, 0.5, 0);
-            }
-            let (mut treble, mut chord, mut seam) = (Treble::default(), 0.0f32, 0.0f32);
-            for ms in 0..1800 {
-                if ms == 900 {
-                    turn(&mut e, &mut s, up);
-                    e.set(&s);
-                }
-                for x in render(&mut e, 0.001) {
-                    let t = treble.of(x);
-                    match ms {
-                        600..900 | 1500.. => chord = chord.max(t),
-                        900..960 => seam = seam.max(t),
-                        _ => {}
-                    }
+    let loudest = |turn: Turn, falling: bool, from: bool, to: bool| {
+        let mut s = plain(&[("fall", if falling { 0.8 } else { 0.0 })]);
+        let mut e = Engine::new(48_000.0);
+        turn(&mut e, &mut s, from);
+        e.set(&s);
+        for key in CHORD {
+            e.note_on(key, 0.5, 0);
+        }
+        let (mut treble, mut most) = (Treble::default(), 0.0f32);
+        for ms in 0..960 {
+            if falling && ms == 870 {
+                for key in CHORD {
+                    e.note_off(key, 0);
                 }
             }
-            assert!(seam < 3.0 * chord, "{name}, {}: {chord} -> {seam}", if up { "up" } else { "down" });
+            if ms == 900 {
+                turn(&mut e, &mut s, to);
+                e.set(&s);
+            }
+            let x = render(&mut e, 0.001).into_iter().fold(0.0f32, |m, x| m.max(treble.of(x)));
+            if ms >= 900 {
+                most = most.max(x);
+            }
+        }
+        most
+    };
+    for (falling, turns) in [(false, &people[..]), (false, &desk[..]), (true, &people[..])] {
+        for &(name, turn) in turns {
+            let still = loudest(turn, falling, false, false).max(loudest(turn, falling, true, true));
+            for up in [true, false] {
+                let t = loudest(turn, falling, !up, up);
+                assert!(t < 3.0 * still, "{name}, {}{}: {still} -> {t}", if up { "up" } else { "down" }, if falling { ", falling" } else { "" });
+            }
         }
     }
 }

@@ -275,7 +275,12 @@ pub struct Space {
     late: f32,
     quiet: u32,
     pub asleep: bool,
+    /// How much of the band gets in, and whether that is less than all of it.
+    door: f32,
 }
+
+/// Time it takes to open the door on people who are already playing, s.
+const OPENS: f32 = 0.020;
 
 fn pole(hz: f32, fs: f32) -> f32 {
     1.0 - (-TAU * hz / fs).exp()
@@ -336,6 +341,7 @@ impl Space {
             late: 0.0,
             quiet: 0,
             asleep: true,
+            door: 1.0,
         };
         s.go(Place::Street);
         s
@@ -486,10 +492,12 @@ impl Space {
     /// Add what the place makes of `from` to `l`, `r`: at most [`RUN`]
     /// samples, `since` as many since the clock last struck, which it does
     /// every [`RUN`].
-    pub fn run(&mut self, from: [&[f32]; 2], l: &mut [f32], r: &mut [f32], amount: f32, since: usize) {
-        let heard = from[0].iter().chain(from[1]).any(|x| x.abs() > 1e-5);
+    pub fn run(&mut self, from: [&mut [f32]; 2], l: &mut [f32], r: &mut [f32], amount: f32, since: usize) {
+        let heard = from.iter().any(|x| x.iter().any(|x| x.abs() > 1e-5));
         if self.asleep {
             if !heard || amount <= 0.0 {
+                // Let in later, they would come in the middle of a wave.
+                self.door = if heard { 0.0 } else { 1.0 };
                 return;
             }
             self.asleep = false;
@@ -500,7 +508,16 @@ impl Space {
         } else if since == 0 {
             self.stir();
         }
-        let peak = stretch(self.simd, self, from, l, r, amount);
+        let [a, b] = from;
+        if self.door < 1.0 {
+            for (a, b) in a.iter_mut().zip(b.iter_mut()) {
+                self.door = (self.door + 1.0 / (OPENS * self.fs)).min(1.0);
+                let g = self.door * self.door * (3.0 - 2.0 * self.door);
+                *a *= g;
+                *b *= g;
+            }
+        }
+        let peak = stretch(self.simd, self, [a, b], l, r, amount);
         if heard || peak > 1e-4 {
             self.quiet = 0;
         } else {

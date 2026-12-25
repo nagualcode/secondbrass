@@ -11,7 +11,7 @@ What exists, how sure we are of it, and what is missing. The evidence is in
 | Sousaphone | 3.7 dB rms | 21 notes of an old tuba, not of a sousaphone |
 | Tenor | 5.0 dB rms; gains too little treble when played louder | 34 recorded notes |
 | Tuning, held notes | within 2 cents nearly everywhere, up to 6 at the bottom of tenor and sousaphone | equal temperament |
-| Slurs | 20 of 1652 end more than 15 cents off, by up to 26, nearly all at the bottom of the sousaphone | every other key, fourteen sizes, two strengths |
+| Slurs | 19 of 1652 end more than 15 cents off, by up to 28, nearly all at the bottom of the sousaphone | every other key, fourteen sizes, two strengths |
 | Cup and throat | two lumps; two resonances of the trumpet 40 cents off the bore they stand for | the bore itself |
 | Lips | plausible numbers, found from sound alone | papers |
 | Beginnings of notes | three to five times as quick as in a laboratory, on purpose | the same recordings |

@@ -83,7 +83,7 @@ The two drum maps:
 |---|---|
 | Velocity | Strength of the breath: louder, and brighter because louder |
 | Pitch wheel | Bend, as far as Bend says |
-| Mod wheel (CC 1) | Vibrato up to the middle; past it, a shake |
+| Mod wheel (CC 1) | Vibrato up to the middle; past it, a shake: up to the next note the horn has and back, the faster the further |
 | Aftertouch, channel or per key | Growl |
 | Breath, expression (CC 2, 11) | The breath itself. A wind controller works; so does an expression pedal. Ignored until it is moved for the first time |
 | Sustain (CC 64) | Keeps the notes |

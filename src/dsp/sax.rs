@@ -80,6 +80,8 @@ const LAY: f32 = 6.0;
 /// What walls, pads and mouth leave of a wave there and back once nobody
 /// blows: the resonances of a saxophone are about 25 times as high as wide.
 const LEFT: f32 = 0.88;
+/// How far a shake goes, cents: a jaw, not a finger.
+const WAG: f32 = 150.0;
 /// The ear corrects no further than this, cents.
 const EAR: f32 = 45.0;
 
@@ -258,7 +260,7 @@ impl Sax {
     fn shape(&mut self, g: &Gesture, s: &Style) -> Now {
         let r = &self.reed;
         let f0 = hz(g.key);
-        let f = f0 * exp2(g.cents / 1200.0);
+        let f = f0 * exp2((g.cents + WAG * g.shake) / 1200.0);
         let u = f / 261.6;
         // The octave key, with a little reluctance to change its mind.
         let edge = if self.upper { BREAK - 0.25 } else { BREAK + 0.25 };
@@ -441,7 +443,7 @@ impl Sax {
     fn listen(&mut self, g: &Gesture) {
         let f = hz(g.key) * exp2(g.cents / 1200.0);
         // On the way to another note there is nothing to compare with.
-        if !g.sounding || g.falling || g.way < 1.0 || g.since < 0.03 {
+        if !g.sounding || g.falling || g.way < 1.0 || g.shake > 0.02 || g.since < 0.03 {
             self.buzz.forget();
             return;
         }
