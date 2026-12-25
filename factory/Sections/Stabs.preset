@@ -55,4 +55,4 @@ place = 0
 room = 0.4
 far = 0.15
 glue = 0.5
-output = 0.0
+output = -4.0

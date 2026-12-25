@@ -88,6 +88,11 @@ pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]]
 pub struct Gesture {
     /// The note, on its way from the last one.
     pub key: f32,
+    /// Where a slur is going, how far it is from where it began (keys), and
+    /// how much of the way is behind it.
+    pub to: f32,
+    pub leap: f32,
+    pub way: f32,
     /// Everything that is not the note: vibrato, bends, bad ears.
     pub cents: f32,
     /// 0 pp, 1 mf, 2 ff.
@@ -337,7 +342,7 @@ impl Player {
         if self.state == State::Silent {
             self.breath = 0.0;
             self.tongue = 0.0;
-            self.now = Gesture { key: self.key, ..Gesture::default() };
+            self.now = Gesture { key: self.key, to: self.key, way: 1.0, ..Gesture::default() };
             return self.now;
         }
         // Breath and tongue.
@@ -412,7 +417,24 @@ impl Player {
         let bellows = live.breath.clamp(0.0, 1.0);
         let strength = (strength + 1.0) * bellows.powf(0.8) - 1.0;
         let gate = (bellows * 12.0).min(1.0);
-        self.now = Gesture { key, cents, strength, breath: self.breath * (1.0 + self.accent) * gate, tongue: self.tongue * tuck, shake, growl, voice: self.voice, leak, start, falling: self.state == State::Leaving, since: self.since, sounding: true };
+        self.now = Gesture {
+            key,
+            to: self.key,
+            leap: (self.key - self.from).abs(),
+            way: self.way,
+            cents,
+            strength,
+            breath: self.breath * (1.0 + self.accent) * gate,
+            tongue: self.tongue * tuck,
+            shake,
+            growl,
+            voice: self.voice,
+            leak,
+            start,
+            falling: self.state == State::Leaving,
+            since: self.since,
+            sounding: true,
+        };
         self.now
     }
 }

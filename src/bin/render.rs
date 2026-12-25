@@ -207,7 +207,7 @@ fn aims(h: Horn, notes: &[(f32, f32)]) -> Vec<Option<f32>> {
                 b[l].extra = m.tube_at(n, aim);
                 if i == 0 {
                     p.place(l, b[l].extra);
-                    p.start(l, &m.attack(f, &m.breath(f, *d), 0.5));
+                    p.start(l, &m.attack(f, &m.breath(f, *d), 0.5), false);
                 }
             }
             p.run(&b, &mut buf);

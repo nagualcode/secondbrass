@@ -17,14 +17,31 @@ struct Lip {
     lost: f32,
     at: f32,
     tube: f32,
+    /// Between two steps of the ladder the breath gives way for a moment.
+    pause: f32,
+    /// What is left of the last note's end before that, s.
+    hush: f32,
+    over: bool,
 }
 
 /// The ear corrects no further than this, cents.
 const EAR: f32 = 60.0;
+/// Time it takes to shut a horn between two steps of the ladder, s.
+const HUSH: f32 = 0.003;
+const SHARE: f32 = 0.6;
 
 impl Lip {
     fn new(h: Horn) -> Self {
-        Self { mouth: Mouth::of(h), n: 4, ear: 0.0, grip: 1.0, lost: 0.0, at: 0.0, tube: 0.0 }
+        Self { mouth: Mouth::of(h), n: 4, ear: 0.0, grip: 1.0, lost: 0.0, at: 0.0, tube: 0.0, pause: 0.0, hush: 0.0, over: false }
+    }
+
+    /// The resonance for the end of a slur. Valves have one for every key.
+    /// An arm stays on the one it has, if the note is near and there is
+    /// slide for it: that is a smear.
+    fn step(&self, g: &Gesture, s: &Style) -> u8 {
+        let m = self.mouth;
+        let near = g.leap <= 2.5 + 6.0 * s.slide && g.to < 69.0;
+        if m.horn == Horn::Trombone && near && (0.0..1.25).contains(&m.tube(self.n, hz(g.to), 1.0)) { self.n } else { m.resonance(g.to) }
     }
 
     /// What the gesture asks of this horn; and, when the tongue lets go, how
@@ -32,31 +49,47 @@ impl Lip {
     fn shape(&mut self, g: &Gesture, s: &Style, dt: f32) -> (Breath, Option<Attack>) {
         let m = self.mouth;
         let d = g.strength;
-        let f0 = hz(g.key);
+        self.over &= g.way < 1.0 && !g.start;
+        // Half way through a slur the lips take the next step of the ladder,
+        // if that is where the new note is.
+        // It takes a moment, for which the horn is shut.
+        let mut step = false;
         if g.start {
-            self.n = m.resonance(g.key);
+            self.hush = 0.0;
+        } else if self.hush > 0.0 {
+            self.hush -= dt;
+            step = self.hush <= 0.0;
+        } else if g.way < 1.0 && g.way >= 0.5 && self.step(g, s) != self.n {
+            self.hush = HUSH;
+        }
+        if g.start || step {
+            self.n = if step { self.step(g, s) } else { m.resonance(g.key) };
             self.ear *= 0.5;
             self.grip = 1.0;
             self.lost = 0.0;
+            self.over = step;
         }
-        let now = m.follow(self.n, f0, d);
-        if now != self.n {
-            self.n = now;
+        // There is nothing between two steps: past it, this is the new note.
+        let f0 = hz(if self.over { g.to } else { g.key });
+        if g.way >= 1.0 && self.hush <= 0.0 {
+            self.n = m.follow(self.n, f0, d);
         }
         let f = f0 * 2f32.powf(g.cents / 1200.0);
         // A fall lets the lips go and the tube only half follow: down the
         // stairs, not down the banister.
         let mut b = m.breath(f, d);
-        let start = g.start.then(|| m.attack(f, &b, 0.18 + 0.70 * s.attack));
-        b.pressure *= g.breath;
-        b.width *= g.tongue;
+        let start = (g.start || step).then(|| m.attack(f, &b, if step { SHARE } else { 0.18 + 0.70 * s.attack }));
+        self.pause = if step { 1.0 } else { self.pause * (-dt / 0.006).exp() };
+        b.pressure *= g.breath * (1.0 - self.pause);
+        b.width *= g.tongue * (1.0 - self.pause);
+        b.open = if self.hush > 0.0 { self.hush / HUSH } else { (4.0 * g.tongue).min(1.0) * (1.0 - self.pause) };
         let up = f32::from(self.n + 1) / f32::from(self.n);
         b.lips *= self.grip * (1.0 + g.shake * (up * 1.03 - 1.0));
         let want = m.tube(self.n, f * 2f32.powf(self.ear / 1200.0), d);
         // An arm moves at a few metres a second, a valve at once.
         let most = if m.horn == Horn::Trombone { 9.0 } else { 40.0 } * dt;
         // Between two notes the tongue hides it, and there is time.
-        self.tube = if g.start { want } else { self.tube + (want - self.tube).clamp(-most, most) };
+        self.tube = if g.start || step { want } else { self.tube + (want - self.tube).clamp(-most, most) };
         self.at = f;
         b.extra = self.tube;
         b.leak = g.leak;
@@ -164,11 +197,11 @@ impl Section {
             if g.sounding {
                 let (b, attack) = self.lips[l].shape(&g, style, self.dt);
                 self.breath[l] = b;
-                if fresh || g.start {
+                if fresh || attack.is_some() {
                     self.pack.place(l, b.extra);
                 }
                 if let Some(a) = attack {
-                    self.pack.start(l, &a);
+                    self.pack.start(l, &a, !g.start);
                 }
             } else {
                 // Lips at rest, tube as it was, the horn rings out.
@@ -223,6 +256,66 @@ mod tests {
                 assert!(top > 0.1 && top < 90.0, "{h:?} {key}: {top} Pa");
                 assert!(s.is_idle(), "{h:?} {key} still at {} Pa", s.loud()[0]);
             }
+        }
+    }
+
+    /// Which resonance a note lands on is decided in its first moments, and
+    /// the wrong one is a semitone or two away. The ear says where it is: as
+    /// long as it has not run out of what it can correct, that was the note.
+    #[test]
+    fn notes_and_slurs_land_where_they_should() {
+        let st = Style { loose: 0.0, scoop: 0.0, vibrato: 0.0, ..Style::default() };
+        for (h, keys) in [(Horn::Trumpet, 54..87), (Horn::Trombone, 38..76), (Horn::Sousaphone, 31..59)] {
+            for from in keys.clone().step_by(4) {
+                for by in [-7, -3, -2, -1, 1, 2, 5, 12] {
+                    let to = from + by;
+                    if !keys.contains(&to) {
+                        continue;
+                    }
+                    let mut s = Section::new([h, Horn::Trumpet, Horn::Trumpet, Horn::Trumpet], 48_000.0, 3 + from as u64);
+                    let mut b = [[0.0f32; FINE]; LANES];
+                    s.players[0].play(from as f32, 0.6, false, 0.0, 0.0, true);
+                    for i in 0..3600 {
+                        if i == 1500 {
+                            assert!(s.lips[0].ear.abs() < 45.0, "{h:?} {from}: {:+.0} cents of help", s.lips[0].ear);
+                            s.players[0].play(to as f32, 0.6, true, 0.0, 0.0, true);
+                        }
+                        s.run(&st, &[Live::default(); LANES], &mut b);
+                    }
+                    assert!(s.lips[0].ear.abs() < 45.0, "{h:?} {from} to {to}: {:+.0} cents of help", s.lips[0].ear);
+                }
+            }
+        }
+    }
+
+    /// Lips that change step in the middle of a breath do not click.
+    #[test]
+    fn a_slur_does_not_click() {
+        let st = Style { loose: 0.0, scoop: 0.0, vibrato: 0.0, air: 0.0, ..Style::default() };
+        for (h, from, to) in [(Horn::Trumpet, 74.0, 70.0), (Horn::Trumpet, 65.0, 67.0), (Horn::Trombone, 53.0, 58.0)] {
+            let mut s = Section::new([h, Horn::Trumpet, Horn::Trumpet, Horn::Trumpet], 48_000.0, 3);
+            let mut b = [[0.0f32; FINE]; LANES];
+            s.players[0].play(from, 0.45, false, 0.0, 0.0, true);
+            // What is left after taking differences twice is mostly treble.
+            let (mut d, mut before, mut during) = ([0.0f32; 2], 0.0f32, 0.0f32);
+            for i in 0..3000 {
+                if i == 1800 {
+                    s.players[0].play(to, 0.45, true, 0.0, 0.0, true);
+                }
+                s.run(&st, &[Live::default(); LANES], &mut b);
+                for x in b[0] {
+                    let mut x = x;
+                    for d in &mut d {
+                        (x, *d) = (x - *d, x);
+                    }
+                    if (1200..1800).contains(&i) {
+                        before = before.max(x.abs());
+                    } else if (1800..2400).contains(&i) {
+                        during = during.max(x.abs());
+                    }
+                }
+            }
+            assert!(during < 2.5 * before, "{h:?} {from} to {to}: {before} -> {during}");
         }
     }
 }

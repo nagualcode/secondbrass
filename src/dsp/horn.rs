@@ -99,11 +99,15 @@ pub struct Breath {
     pub air: f32,
     /// Steepening against the horn as built.
     pub edge: f32,
+    /// How much of what is in the horn is let out. A tongue, or lips on
+    /// their way to the next step of the ladder, cover up what happens
+    /// behind them.
+    pub open: f32,
 }
 
 impl Default for Breath {
     fn default() -> Self {
-        Self { pressure: 0.0, lips: 200.0, rest: 0.3, give: 0.05, q: 7.0, width: 0.0, contact: 1.0, extra: 0.0, leak: 0.0, growl: 0.0, voice: 90.0, air: 0.0, edge: 1.0 }
+        Self { pressure: 0.0, lips: 200.0, rest: 0.3, give: 0.05, q: 7.0, width: 0.0, contact: 1.0, extra: 0.0, leak: 0.0, growl: 0.0, voice: 90.0, air: 0.0, edge: 1.0, open: 1.0 }
     }
 }
 
@@ -308,14 +312,15 @@ struct Drive {
     edge: F4,
     keep: F4,
     shelf: F4,
+    open: F4,
 }
 
-const FIELDS: usize = 12;
+const FIELDS: usize = 13;
 
 impl Drive {
     fn from(x: [[f32; LANES]; FIELDS]) -> Self {
         let f = |i: usize| F4::new(x[i]);
-        Self { p: f(0), w2: f(1), ring: f(2), rest: f(3), give: f(4), width: f(5), contact: f(6), air: f(7), growl: f(8), edge: f(9), keep: f(10), shelf: f(11) }
+        Self { p: f(0), w2: f(1), ring: f(2), rest: f(3), give: f(4), width: f(5), contact: f(6), air: f(7), growl: f(8), edge: f(9), keep: f(10), shelf: f(11), open: f(12) }
     }
 }
 
@@ -326,6 +331,8 @@ pub struct Pack {
     /// The slide on its way, samples there and back.
     delay: [f32; LANES],
     fresh: [bool; LANES],
+    /// Notes that begin with the next turn.
+    begins: [bool; LANES],
     past: [Past; LANES],
     cone: Option<Box<Cone>>,
     low: F4,
@@ -377,6 +384,7 @@ impl Pack {
             now: [Breath::default(); LANES],
             delay: [1000.0; LANES],
             fresh: [true; LANES],
+            begins: [false; LANES],
             past: std::array::from_fn(|_| Past::new()),
             cone,
             low: F4::default(),
@@ -435,8 +443,10 @@ impl Pack {
     }
 
     /// A tongue lets go of lips that know the note: they are already
-    /// swinging, and the air in the horn with them.
-    pub fn start(&mut self, lane: usize, a: &Attack) {
+    /// swinging, and the air in the horn with them. `slur`: they take the
+    /// next step of the ladder in the middle of a breath, and what is
+    /// already on its way out of the bell goes on.
+    pub fn start(&mut self, lane: usize, a: &Attack, slur: bool) {
         let w = TAU as f32 * a.hz / self.fs as f32;
         let mut v = self.v.array();
         let mut h = self.h.array();
@@ -445,22 +455,43 @@ impl Pack {
         v[lane] = a.swing * w;
         self.v = F4::new(v);
         self.h = F4::new(h);
+        // Nothing of the last note is left on this side of the bell.
+        let none = |x: &mut F4| {
+            let mut a = x.array();
+            a[lane] = 0.0;
+            *x = F4::new(a);
+        };
+        [&mut self.cup, &mut self.flow, &mut self.low].into_iter().for_each(none);
+        self.lead.iter_mut().for_each(none);
+        self.echo.state.iter_mut().flatten().for_each(none);
+        self.begins[lane] = true;
         self.buzz[lane].mean = a.mean;
         self.buzz[lane].was = 0.0;
         self.buzz[lane].forget();
-        // The wave that the lips are `lag` ahead of.
+        // The wave that the lips are `lag` ahead of. Where it is about to
+        // leave the bell it begins softly, and so does what comes back: a
+        // wall of air would be heard as a tick.
         let from = -std::f32::consts::FRAC_PI_2 - a.lag;
+        let soft = (0.2 / a.hz).max(0.0015) * self.fs as f32;
+        let edge = |n: usize| {
+            let u = (n as f32 / soft).min(1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
         let ago = |n: usize| a.wave * (from - w * n as f32).cos();
-        let fill = |p: &mut Past, at: usize, g: f32| {
+        let there = self.delay[lane] as usize;
+        let cone = self.cone.as_deref_mut().filter(|c| c.lane == lane);
+        let bell = there + cone.as_ref().map_or(0, |c| c.len as usize);
+        let fill = |p: &mut Past, at: usize, g: f32, edge: &dyn Fn(usize) -> f32| {
             for n in 1..=LONGEST {
-                p.buf[(p.at + LONGEST - n) & (LONGEST - 1)] = g * ago(at + n);
+                let x = &mut p.buf[(p.at + LONGEST - n) & (LONGEST - 1)];
+                let u = edge(n);
+                *x = g * ago(at + n) * u + if slur { *x * (1.0 - u) } else { 0.0 };
             }
         };
-        fill(&mut self.past[lane], 0, 1.0);
-        let there = self.delay[lane] as usize;
-        if let Some(c) = self.cone.as_deref_mut().filter(|c| c.lane == lane) {
-            fill(&mut c.out, there, 1.0);
-            fill(&mut c.home, there + c.len as usize, -0.9);
+        fill(&mut self.past[lane], 0, 1.0, &|n| edge(bell.saturating_sub(n)));
+        if let Some(c) = cone {
+            fill(&mut c.out, there, 1.0, &|n| edge(bell.saturating_sub(there + n)));
+            fill(&mut c.home, bell, -0.9, &edge);
         }
     }
 
@@ -486,7 +517,7 @@ impl Pack {
             // What a longer tube loses, there and back, at 60 Hz and above.
             let (lo, hi) = ((-self.loss[l] * 60f32.sqrt() * extra).exp(), (-self.loss[l] * 1200f32.sqrt() * extra).exp());
             let keep = lo * (1.0 - b.leak);
-            let row = [b.pressure, w * w, 1.0 / (1.0 + w / b.q.max(0.5)), b.rest, b.give, b.width * self.area[l], b.contact, b.air, b.growl, b.edge * self.steepen[l], keep, (lo - hi) * (1.0 - b.leak)];
+            let row = [b.pressure, w * w, 1.0 / (1.0 + w / b.q.max(0.5)), b.rest, b.give, b.width * self.area[l], b.contact, b.air, b.growl, b.edge * self.steepen[l], keep, (lo - hi) * (1.0 - b.leak), b.open];
             for (x, v) in x.iter_mut().zip(row) {
                 x[l] = v;
             }
@@ -500,6 +531,9 @@ impl Pack {
             if std::mem::take(&mut self.fresh[l]) {
                 self.now[l] = to[l];
                 self.delay[l] = self.samples(l, to[l].extra);
+            }
+            if std::mem::take(&mut self.begins[l]) {
+                self.now[l].open = 0.0;
             }
         }
         let (a, b) = (self.drive(&self.now), self.drive(to));
@@ -603,6 +637,7 @@ impl Pack {
             edge: zero,
             keep: zero,
             shelf: zero,
+            open: zero,
         };
         let voice = F4::new(std::array::from_fn(|l| to[l].voice / self.fs as f32));
         let mut ph = F4::new(self.phase);
@@ -680,6 +715,12 @@ impl Pack {
         const WALLS: f32 = 1.0 / STEPS as f32;
         let (one, half, wall) = (F4::splat(1.0), F4::splat(0.5), F4::splat(0.5 * WALLS));
         let mid = (a.edge + b.edge) * half;
+        let step = (b.open - a.open) * F4::splat(1.0 / FINE as f32);
+        let mut open = a.open;
+        for x in &mut x {
+            open += step;
+            *x = *x * open;
+        }
         for [g0, g1] in &mut self.steps {
             let (mut p, mut q) = (*g0, *g1);
             for x in &mut x {

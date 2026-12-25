@@ -663,10 +663,8 @@ fn screenshots() {
     let params = Arc::new(SecondBrassParams::new());
     for (file, name) in [("screenshot", "Sunday on the Route"), ("screenshot-club", "Backbeat at the Leaf"), ("screenshot-bridge", "Under the Overpass"), ("screenshot-studio", "Stabs")] {
         load(&params, name);
-        if file == "screenshot-studio" {
-            params.set_plain(P::Role.into(), 0.0);
-        }
-        pose(&params, &TUTTI, [9.0, 12.0, 4.0, 0.0, 0.0]);
+        // In the studio only the horns are at work.
+        pose(&params, &TUTTI, if file == "screenshot-studio" { [0.0; 5] } else { [9.0, 12.0, 4.0, 0.0, 0.0] });
         shoot(&format!("docs/{file}.png"), &params, ui::WINDOW_W, ui::WINDOW_H);
     }
 }

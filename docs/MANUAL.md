@@ -100,9 +100,9 @@ Six houses, and the band in front of them.
 
 The colours belong to the place: paper for the studio, night for the club, noon for the street, concrete for the bridge.
 
-| | |
-|---|---|
-| ![Club](screenshot-club.png) | ![Bridge](screenshot-bridge.png) |
+| | | |
+|---|---|---|
+| ![Club](screenshot-club.png) | ![Bridge](screenshot-bridge.png) | ![Studio](screenshot-studio.png) |
 
 ## The cut-outs, explained
 

@@ -258,7 +258,7 @@ pub fn picture(ui: &mut Ui, ctx: &Ctx, k: Look, a: Rect) -> bool {
             burst(pt, st.pos(ctx), 8, 0.48 * q, |j| q * (0.90 + 0.25 * hash(j as u32 + 3)), 0.2, g.leaf[i]);
             dot(pt, Look { s: 0.8 * grip, ..k }, st.pos(ctx), g.hot, hot);
         }
-        dot(pt, Look { s: grip, ..k }, c, if g.sun[i] == g.hot { g.ink } else { g.hot }, held);
+        dot(pt, Look { s: grip, ..k }, c, if g.sun[i] == g.hot { g.page } else { g.hot }, held);
         // The name, or what the hand is on.
         let room = h.r.width() - 10.0;
         let y = 0.5 * name_height(h.r);

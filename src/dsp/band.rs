@@ -114,6 +114,9 @@ struct Voice {
     vel: f32,
     /// Bit per seat.
     who: u16,
+    /// The people it was given out among: sections with a channel of their
+    /// own do not lend each other players.
+    crew: u16,
     /// Finger on the key; or only the pedal.
     held: bool,
     pedal: bool,
@@ -140,7 +143,7 @@ struct Desk {
     since: f32,
 }
 
-const NOBODY: Voice = Voice { key: 0, chan: 0, vel: 0.0, who: 0, held: false, pedal: false, chord: 0, from: None };
+const NOBODY: Voice = Voice { key: 0, chan: 0, vel: 0.0, who: 0, crew: 0, held: false, pedal: false, chord: 0, from: None };
 
 impl Desk {
     const fn new() -> Self {
@@ -464,7 +467,7 @@ impl Band {
         self.bass.press(key, chan);
         let slur = !rules.stack && self.bass.n > 0 && self.bass.voices[0].held && self.bass.voices[0].key != key;
         let from = slur.then(|| (self.bass.voices[0].key, self.bass.voices[0].chan));
-        let v = Voice { key, chan, vel, who: 1 << SOUSA, held: true, pedal: self.sustain, chord: 0, from };
+        let v = Voice { key, chan, vel, who: 1 << SOUSA, crew: 1 << SOUSA, held: true, pedal: self.sustain, chord: 0, from };
         self.bass.voices[0] = v;
         self.bass.n = 1;
         self.tell(SOUSA, &v, 0.0, slur, true, style);
@@ -509,7 +512,7 @@ impl Band {
         // Somebody free, or somebody this chord has only just been given to.
         let mut busy = 0u16;
         for v in &self.desk.voices[..self.desk.n] {
-            if v.chord != chord || v.from.is_some() {
+            if v.chord != chord || v.crew != crew || v.from.is_some() {
                 busy |= v.who;
             }
         }
@@ -517,9 +520,10 @@ impl Band {
         if free == 0 {
             // Everybody has a note already. The fullest voice gives up half,
             // or the oldest gives up.
-            let i = (0..self.desk.n).filter(|&i| self.desk.voices[i].chord != chord).max_by_key(|&i| (self.desk.voices[i].who.count_ones(), u32::MAX - self.desk.voices[i].chord));
+            let ours = |v: &Voice| (v.who & crew).count_ones();
+            let i = (0..self.desk.n).filter(|&i| ours(&self.desk.voices[i]) > 0 && (self.desk.voices[i].chord != chord || self.desk.voices[i].crew != crew)).max_by_key(|&i| (ours(&self.desk.voices[i]), u32::MAX - self.desk.voices[i].chord));
             let Some(i) = i else { return };
-            let who = self.desk.voices[i].who;
+            let who = self.desk.voices[i].who & crew;
             let n = who.count_ones();
             let mut left = who;
             for (k, seat) in SCORE.iter().filter(|s| who >> **s & 1 == 1).enumerate() {
@@ -531,27 +535,26 @@ impl Band {
                 left = 0;
             }
             free = who & !left;
-            if left == 0 {
+            self.desk.voices[i].who &= !free;
+            if self.desk.voices[i].who == 0 {
                 self.desk.drop(i);
-            } else {
-                self.desk.voices[i].who = left;
             }
         }
         if self.desk.n == MOST {
             self.desk.drop(0);
         }
-        self.desk.voices[self.desk.n] = Voice { key, chan, vel, who: 0, held: true, pedal: self.sustain, chord, from: None };
+        self.desk.voices[self.desk.n] = Voice { key, chan, vel, who: 0, crew, held: true, pedal: self.sustain, chord, from: None };
         self.desk.n += 1;
-        self.deal(chord, free, rules, style);
+        self.deal(chord, crew, free, rules, style);
     }
 
     /// Give the keys of a chord to the people who are free, top to bottom.
-    fn deal(&mut self, chord: u32, free: u16, rules: &Rules, style: &Style) {
+    fn deal(&mut self, chord: u32, crew: u16, free: u16, rules: &Rules, style: &Style) {
         let mut keys = [0usize; MOST];
         let mut k = 0;
         for i in 0..self.desk.n {
             let v = &self.desk.voices[i];
-            if v.chord == chord && v.from.is_none() {
+            if v.chord == chord && v.crew == crew && v.from.is_none() {
                 keys[k] = i;
                 k += 1;
             }
@@ -842,6 +845,31 @@ mod tests {
         assert_eq!(who(&b), [(0, 67), (1, 67)]);
         b.note_on(36, 0.8, 9, &r, &s);
         assert_eq!(b.n_hits, 3);
+    }
+
+    /// A score with a channel for each section: however thick it gets, nobody
+    /// plays another section's part.
+    #[test]
+    fn sections_keep_to_their_own_channel() {
+        let (mut b, r, s) = band();
+        // All at once, as a sequencer does it.
+        for (key, chan) in [(70u8, 1u8), (53, 2), (58, 2), (62, 3), (34, 4)] {
+            b.note_on(key, 0.8, chan, &r, &s);
+        }
+        let all = [(0, 70), (1, 70), (3, 58), (4, 53), (TENOR, 62), (SOUSA, 34)];
+        assert_eq!(who(&b), all);
+        // More trombone notes than trombones, now and later.
+        b.note_on(50, 0.8, 2, &r, &s);
+        b.pass(0.2);
+        b.note_on(46, 0.8, 2, &Rules { stack: true, ..r }, &s);
+        let w = who(&b);
+        assert!(w.contains(&(0, 70)) && w.contains(&(1, 70)) && w.contains(&(TENOR, 62)) && w.contains(&(SOUSA, 34)), "{w:?}");
+        assert!(w.iter().filter(|x| (TRUMPETS..TENOR).contains(&x.0)).all(|x| [46, 50, 53, 58].contains(&x.1)), "{w:?}");
+        // The trumpets go on; the others do not notice.
+        b.pass(0.2);
+        b.note_on(74, 0.8, 1, &r, &s);
+        let after = who(&b);
+        assert!(after.contains(&(0, 74)) && after.contains(&(1, 74)) && after.contains(&(TENOR, 62)), "{after:?}");
     }
 
     #[test]

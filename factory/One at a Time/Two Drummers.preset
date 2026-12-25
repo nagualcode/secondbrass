@@ -2,7 +2,7 @@ uuid = "83540e80-3bb8-5365-90c0-ff378c852e00"
 name = "Two Drummers"
 category = "One at a Time"
 author = "Jardim Sonoro"
-comment = "Bass drum on C1, snare on D1, the cymbal from F sharp up: General MIDI, more or less."
+comment = "Bass drum on 36, snare on 38, the cymbal on 42, 46, 49 and 51: General MIDI, more or less."
 
 [params]
 role = 6
@@ -55,4 +55,4 @@ place = 2
 room = 0.4
 far = 0.2
 glue = 0.4
-output = 0.0
+output = 3.0

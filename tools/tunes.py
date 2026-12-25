@@ -47,8 +47,12 @@ class Tune:
             at += n
         return at
     def legato(self, chan, at, text, v=90, up=0):
-        """The same, every note held into the next."""
-        return self.line(chan, at, text, v, 1.06, up)
+        """The same on one breath: every note held into the next, unless it
+        is the same note again, which has to be tongued."""
+        w = [x for x in text.split() if x != '|']; name = lambda x: x.lstrip('~').split(':')[0]
+        for x, y in zip(w, w[1:] + ['.']):
+            at = self.line(chan, at, x, v, .92 if name(x) == name(y) or y[0] in '.-' else 1.06, up)
+        return at
     def write(self, folder):
         ev = sorted(self.ev, key=lambda e: (e[0], e[1])); out = bytearray(); t = 0
         def var(n):
@@ -113,28 +117,25 @@ def dumaine():
 # -- two: on the way there ---------------------------------------------------
 def friend():
     """A dirge: slow, the snares off, the bass drum on one and three."""
-    t = Tune('What a Friend, on the Way There', 58, .0, 3); B = 16
-    mel = ['f4:3 f4:1 | g4:3:96 f4:1 f4:2 d4:2 bb3:2 ~a3:0.5 bb3:1.5 | g3:4 f3:4', ]
-    # Converse's melody in B flat, 4/4, phrases of four bars.
-    A1 = 'f4:3 f4:1 g4:2 f4:2 d4:3 bb3:1 bb3:4 | g3:6 -2 f3:6 -2'
-    A2 = 'bb3:3 d4:1 f4:3 d4:1 c4:12 -4'
-    A3 = 'f4:3 f4:1 g4:2 f4:2 d4:3 bb3:1 bb3:4 | g3:6 -2 f3:6 -2'
-    A4 = 'bb3:3 a3:1 bb3:2 c4:2 bb3:12 -4'
-    B1 = 'c4:3 b3:1 c4:2 d4:2 eb4:3 c4:1 c4:4 | d4:3 c4:1 d4:2 eb4:2 f4:6 -2'
-    B2 = 'g4:3 g4:1 f4:2 d4:2 f4:3 eb4:1 d4:2 c4:2 | f4:3 f4:1 g4:2 f4:2 d4:3 bb3:1 bb3:4'
-    B3 = 'g3:6 -2 f3:6 -2 | bb3:3 a3:1 bb3:2 c4:2 bb3:14 -2'
+    t = Tune('What a Friend, on the Way There', 56, .0, 3); B = 16
+    # Converse's melody, in F: four lines of four bars.
+    what = 'c5:6 c5:2 d5:2 c5:2 a4:2 f4:2 | f4:8 d4:6 -2 | '
+    lines = [what + 'c4:6 f4:2 a4:2 f4:2 c5:2 a4:2 | g4:13 -3',
+             what + 'c4:6 f4:2 a4:2 g4:2 f4:2 e4:2 | f4:13 -3',
+             'g4:6 f#4:2 g4:2 a4:2 bb4:2 g4:2 | a4:8 c5:6 -2 | d5:6 d5:2 c5:2 a4:2 bb4:2 a4:2 | g4:13 -3',
+             what + 'c4:6 f4:2 a4:2 g4:2 f4:2 e4:2 | f4:14 -2']
     at = B
-    for x in (A1, A2, A3, A4, B1, B2, B3): t.legato(TP, at, x, 78, 12); at2 = t.legato(TS, at + .15, x, 66); at = at2 - .15
-    end = int(round(at)); bars = end // B
-    chords = 'bb bb eb bb bb f bb bb eb bb bb-f bb f f bb bb eb bb bb-f bb eb bb bb-f bb'.split()
-    V = dict(bb=('bb2', 'f3', 'd4'), eb=('bb2', 'g3', 'eb4'), f=('a2', 'f3', 'c4')); R = dict(bb='bb1', eb='eb2', f='f1')
-    for i, c in enumerate(chords[:bars]):
-        for j, x in enumerate(c.split('-')):
-            n = 16 // len(c.split('-')); a = (1 + i) * B + j * n
-            for k in V[x]: t.on(TB, key(k), a, n, 66, 1.02)
-            t.on(SB, key(R[x]), a, n, 88, .94)
-    t.on(TB, key('bb2'), 0, 14, 60)
-    for b in range(bars + 1):
+    for i, x in enumerate(lines):
+        t.legato(TP, at, x, (74, 78, 88, 80)[i]); at = t.legato(TS, at + .12, x, 64, -12) - .12
+    # Two trombones and what is under them, one chord a bar or two.
+    V = dict(f=('a3', 'f3'), bb=('bb3', 'f3'), c=('bb3', 'e3'), C=('g3', 'e3'), d=('a3', 'd3')); R = dict(f='f1', bb='bb1', c='c2', C='c2', d='d2')
+    for i, bar in enumerate('f bb f C f bb f-c f c f bb-f C f bb f-c f'.split()):
+        for j, c in enumerate(bar.split('-')):
+            n = 16 // len(bar.split('-')); a = (1 + i) * B + j * n
+            for k in V[c]: t.on(TB, key(k), a, n, 62, .97)
+            t.on(SB, key(R[c]), a, n, 86, .90)
+            if n == 16 and i % 4 != 3: t.on(SB, key(R[c]) + (7 if key(R[c]) < 34 else -5), a + 12, 4, 70, .85)
+    for b in range(17):
         t.on(DR, BD, b * B, 1, 96); t.on(DR, BD, b * B + 8, 1, 70); t.on(DR, SN, b * B + 4, 1, 34); t.on(DR, ROLL, b * B + 12, 3, 40)
         if b % 2: t.on(DR, CHOKE, b * B + 12, 1, 44)
     return t
