@@ -15,8 +15,7 @@
 //! spoils the lowest resonance, the fingers start again from the bottom and
 //! the reed takes the octave.
 
-use super::four::F4;
-use super::horn::{Bank, Buzz, C, FINE, LANES, LONGEST, Past, Pole};
+use super::horn::{Buzz, C, FINE, LONGEST, Past, Pole, Solo};
 use super::horns;
 use super::mouth::hz;
 use super::player::{Gesture, Live, Player, SAXOPHONIST, Style};
@@ -151,7 +150,7 @@ pub struct Sax {
     at: Now,
     past: Past,
     holes: Corner,
-    out: Bank<8>,
+    out: Solo,
     // The mouthpiece and the reed.
     p: f32,
     flow: f32,
@@ -183,7 +182,6 @@ impl Sax {
 
     pub fn of(reed: Reed, holes: &HoleSpec, fs: f64, seed: u64) -> Self {
         let dt = (FINE as f64 / (2.0 * fs)) as f32;
-        let all: [(&[Pole], f64); LANES] = [(holes.outward, holes.direct), (&[], 0.0), (&[], 0.0), (&[], 0.0)];
         Self {
             player: Player::new(SAXOPHONIST, dt, seed.wrapping_mul(977) + 13),
             now: Gesture::default(),
@@ -193,7 +191,7 @@ impl Sax {
             at: Now::default(),
             past: Past::new(),
             holes: Corner::new(),
-            out: Bank::new(all, 1.0, 0.5 / fs),
+            out: Solo::new(holes.outward, holes.direct, 0.5 / fs),
             p: 0.0,
             flow: 0.0,
             slow: 0.0,
@@ -394,13 +392,8 @@ impl Sax {
             out[i] = (forth - wave[i]) * a.shine + self.hiss * a.air * jet.abs() * 0.02;
         }
         self.past.write(&wave);
-        let four: [F4; FINE] = std::array::from_fn(|i| F4::new([out[i], 0.0, 0.0, 0.0]));
-        let y = self.out.block::<false>(&four);
-        self.loud = 0.0;
-        for (o, y) in out.iter_mut().zip(&y) {
-            *o = y.array()[0];
-            self.loud = self.loud.max(o.abs());
-        }
+        self.out.run(out);
+        self.loud = out.iter().fold(0.0, |m, x| m.max(x.abs()));
         self.buzz.listen(&seen, 1.0 - exp(-1.0 / (0.02 * self.fs)));
     }
 

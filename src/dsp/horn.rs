@@ -206,6 +206,49 @@ impl<const N: usize> Bank<N> {
     }
 }
 
+/// Eight sections for one horn that has nobody next to it: they stand side by
+/// side themselves.
+pub(super) struct Solo {
+    turn: [[F4; 2]; 2],
+    tap: [[F4; 2]; 2],
+    state: [[F4; 2]; 2],
+    direct: F4,
+}
+
+impl Solo {
+    pub fn new(poles: &[Pole], direct: f64, t: f64) -> Self {
+        let b = Bank::<8>::new([(poles, direct), (&[], 0.0), (&[], 0.0), (&[], 0.0)], 1.0, t);
+        let row = |of: &[[F4; 2]; 8], from: usize, part: usize| F4::new(std::array::from_fn(|i| of[from + i][part].array()[0]));
+        let rows = |of: &[[F4; 2]; 8]| [0, 4].map(|from| [0, 1].map(|part| row(of, from, part)));
+        Self { turn: rows(&b.turn), tap: rows(&b.tap), state: [[F4::default(); 2]; 2], direct: F4::splat(b.direct.array()[0]) }
+    }
+
+    /// `x` in place.
+    pub fn run(&mut self, x: &mut [f32; FINE]) {
+        let (turn, tap, mut s) = (self.turn, self.tap, self.state);
+        for x in x.as_chunks_mut::<4>().0 {
+            let mut sums = [F4::default(); 4];
+            for (x, sum) in x.iter().zip(&mut sums) {
+                let x = F4::splat(*x);
+                for k in 0..2 {
+                    let [re, im] = s[k];
+                    let r = turn[k][1].nmad::<false>(im, turn[k][0].mad::<false>(re, x));
+                    let q = turn[k][1].mad::<false>(re, turn[k][0] * im);
+                    s[k] = [r, q];
+                    *sum = tap[k][1].mad::<false>(q, tap[k][0].mad::<false>(r, *sum));
+                }
+            }
+            let [a, b, c, d] = F4::turned(sums);
+            *x = self.direct.mad::<false>(F4::new(*x), (a + b) + (c + d)).array();
+        }
+        self.state = s;
+    }
+
+    pub fn clear(&mut self) {
+        self.state = [[F4::default(); 2]; 2];
+    }
+}
+
 /// The past of one wave.
 #[derive(Clone)]
 pub(super) struct Past {
@@ -719,9 +762,8 @@ impl Pack {
     fn lips<const FMA: bool>(&mut self, a: &Drive, b: &Drive, back: &[F4; FINE], to: &[Breath; LANES]) -> ([F4; FINE], [F4; FINE]) {
         const PER: f32 = 1.0 / FINE as f32;
         let one = F4::splat(1.0);
-        let two = F4::splat(2.0);
-        let four = F4::splat(4.0);
-        let half = F4::splat(0.5);
+        let kk = self.kl * self.kd;
+        let half_kc = F4::splat(0.5) * self.kc;
         let dull = F4::splat(0.4);
         let zero = F4::default();
         let per = F4::splat(PER);
@@ -771,25 +813,34 @@ impl Pack {
             // Turbulence in the gap.
             hiss = dull.mad::<FMA>(F4::new(thrown[i]) - hiss, hiss);
             let inn = back[i];
-            // Throat.
-            flow = self.kl.mad::<FMA>(cup - two * inn, flow) * self.kd;
-            // Lips: a jet through the gap, solved with the cup it fills.
+            let twice = inn + inn;
+            // Each sample waits for the last one, by way of the cup and by
+            // way of the lips. Whatever does not have to be on those two
+            // ways is worked out beside them.
             let gap = d.width * h.max(zero);
-            let rest = self.kc.nmad::<FMA>(flow, cup);
-            let push = p - rest;
-            let kg = self.kc * gap;
-            let root = (kg.mad::<FMA>(kg, four * push.abs()).sqrt() - kg) * half;
-            let jet = (gap * root).signed(push) * d.air.mad::<FMA>(hiss, one);
-            let across = (root * root).signed(push);
-            cup = self.kc.mad::<FMA>(jet, rest);
+            let half_kg = half_kc * gap;
+            let blown = gap * d.air.mad::<FMA>(hiss, one);
             // Lips: a spring, stiffer when they meet.
             let shut = one + d.contact.where_negative(h);
-            v = d.w2.mad::<FMA>(d.give.mad::<FMA>(across, h.nmad::<FMA>(shut, d.rest)), v) * d.ring;
-            h += v;
+            let stiff = d.w2 * d.ring;
+            let free = stiff.mad::<FMA>(h.nmad::<FMA>(shut, d.rest), v * d.ring);
+            let pushed = stiff * d.give;
+            // Throat.
+            flow = kk.mad::<FMA>(cup, kk.nmad::<FMA>(twice, flow * self.kd));
+            // A jet through the gap, solved with the cup it fills.
+            let push = self.kc.mad::<FMA>(flow, p - cup);
+            let rest = self.kc.nmad::<FMA>(flow, cup);
+            let root = half_kg.mad::<FMA>(half_kg, push.abs()).sqrt() - half_kg;
+            let toward = root.signed(push);
+            let across = root * toward;
+            cup = (self.kc * blown).mad::<FMA>(toward, rest);
+            v = pushed.mad::<FMA>(across, free);
+            h = pushed.mad::<FMA>(across, h + free);
+            let jet = blown * toward;
             let wave = flow + inn;
             down[i] = wave;
             seen[i] = h;
-            let e = self.second.mad::<FMA>(jet - flow, self.first * self.friction.nmad::<FMA>(flow, cup - flow - two * inn));
+            let e = self.second.mad::<FMA>(jet - flow, self.first * self.friction.nmad::<FMA>(flow, cup - flow - twice));
             lead[0] = self.kv.mad::<FMA>(e - lead[0], lead[0]);
             lead[1] = self.kv.mad::<FMA>(lead[0] - lead[1], lead[1]);
             leaving[i] = wave + lead[1];
@@ -807,8 +858,8 @@ impl Pack {
     #[inline(always)]
     fn steepen<const FMA: bool>(&mut self, mut x: [F4; FINE], a: &Drive, b: &Drive) -> [F4; FINE] {
         const WALLS: f32 = 1.0 / STEPS as f32;
-        let (one, less, half, wall) = (F4::splat(1.0), F4::splat(-1.0), F4::splat(0.5), F4::splat(0.5 * WALLS));
-        let mid = (a.edge + b.edge) * half;
+        let (half, less, two, wall) = (F4::splat(0.5), F4::splat(-0.5), F4::splat(2.0), F4::splat(0.5 * WALLS));
+        let mid = (a.edge + b.edge) * F4::splat(0.25);
         let step = (b.open - a.open) * F4::splat(1.0 / FINE as f32);
         let mut open = a.open;
         for x in &mut x {
@@ -824,8 +875,8 @@ impl Pack {
                 for g in &mut g {
                     let [p, q] = *g;
                     // Half of how far this one moves, against a sample.
-                    let d = half * (mid * p).min(one).max(less);
-                    let bend = (now + q) - (p + p);
+                    let d = (mid * p).min(half).max(less);
+                    let bend = two.nmad::<FMA>(p, now + q);
                     let y = d.mad::<FMA>(d + d, wall).mad::<FMA>(bend, d.mad::<FMA>(now - q, p));
                     *g = [now, p];
                     now = y;
