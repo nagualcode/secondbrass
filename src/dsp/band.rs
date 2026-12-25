@@ -872,6 +872,26 @@ mod tests {
         assert!(after.contains(&(0, 74)) && after.contains(&(1, 74)) && after.contains(&(TENOR, 62)), "{after:?}");
     }
 
+    /// With MPE, a finger bends and leans on its own note; the first channel
+    /// is for all of them.
+    #[test]
+    fn a_finger_bends_its_own_note() {
+        let (mut b, r, s) = band();
+        let r = Rules { mpe: true, solo: true, octaves: false, ..r };
+        b.note_on(60, 0.8, 1, &r, &s);
+        b.note_on(65, 0.8, 2, &r, &s);
+        b.set_bend(2, 0.25);
+        b.set_pressure(1, 0.7);
+        let hands = |b: &Band, key: u8| {
+            let (seat, _) = who(b).into_iter().find(|(_, k)| *k == key).expect("somebody plays it");
+            let l = b.live(seat, &r);
+            (l.bend, l.press)
+        };
+        assert_eq!((hands(&b, 60), hands(&b, 65)), ((0.0, 0.7), (12.0, 0.0)));
+        b.set_bend(0, -1.0);
+        assert_eq!((hands(&b, 60).0, hands(&b, 65).0), (-r.bend, 12.0 - r.bend));
+    }
+
     #[test]
     fn those_who_go_home_stop() {
         let (mut b, r, s) = band();
