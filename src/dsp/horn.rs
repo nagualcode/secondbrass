@@ -458,6 +458,10 @@ pub struct Pack {
     fresh: [bool; LANES],
     /// Notes that begin with the next turn.
     begins: [bool; LANES],
+    /// How open each horn is, on its way to what was asked for: a corner in
+    /// that is a tick.
+    gate: [F4; 2],
+    gentle: F4,
     past: [Past; LANES],
     cone: Option<Box<Cone>>,
     low: F4,
@@ -523,6 +527,8 @@ impl Pack {
             delay: [1000.0; LANES],
             fresh: [true; LANES],
             begins: [false; LANES],
+            gate: [F4::default(); 2],
+            gentle: F4::splat((1.0 - (-t / 0.0002).exp()) as f32),
             past: std::array::from_fn(|_| Past::new()),
             cone,
             low: F4::default(),
@@ -601,7 +607,11 @@ impl Pack {
         };
         [&mut self.cup, &mut self.flow, &mut self.low].into_iter().for_each(none);
         self.lead.iter_mut().for_each(none);
-        self.echo.state.iter_mut().flatten().for_each(none);
+        // The bell of a sousaphone is a long way off, and still answers to the
+        // last note; stopped short, it would be heard when that arrives.
+        if !(slur && self.cone.as_ref().is_some_and(|c| c.lane == lane)) {
+            self.echo.state.iter_mut().flatten().for_each(none);
+        }
         self.begins[lane] = true;
         self.buzz[lane].mean = a.mean;
         self.buzz[lane].was = 0.0;
@@ -677,6 +687,11 @@ impl Pack {
             }
             if std::mem::take(&mut self.begins[l]) {
                 self.now[l].open = 0.0;
+                for g in &mut self.gate {
+                    let mut x = g.array();
+                    x[l] = 0.0;
+                    *g = F4::new(x);
+                }
             }
         }
         let (a, b) = (self.drive(&self.now), self.drive(to));
@@ -862,10 +877,14 @@ impl Pack {
         let mid = (a.edge + b.edge) * F4::splat(0.25);
         let step = (b.open - a.open) * F4::splat(1.0 / FINE as f32);
         let mut open = a.open;
+        let [mut g, mut gate] = self.gate;
         for x in &mut x {
             open += step;
-            *x = *x * open;
+            g = self.gentle.mad::<FMA>(open - g, g);
+            gate = self.gentle.mad::<FMA>(g - gate, gate);
+            *x = *x * gate;
         }
+        self.gate = [g, gate];
         // Two steps at a time: half as many trips to memory.
         const M: usize = 2;
         for steps in self.steps.as_chunks_mut::<M>().0 {

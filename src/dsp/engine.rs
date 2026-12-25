@@ -80,6 +80,9 @@ impl Default for Settings {
 /// recorded concerts (docs/ACOUSTICS.md, §10).
 const BALANCE: [f32; SECTIONS] = [0.50, 0.64, 1.10, 1.90, 0.48, 1.6, 0.8];
 
+/// Nothing on the panel jumps: this much of the way in every turn.
+const WALK: f32 = 0.02;
+
 /// Above this a bell sends its sound forwards only, Hz.
 const BEAM: [f32; SEATS] = [1300.0, 1300.0, 1300.0, 850.0, 850.0, 850.0, 850.0, 1700.0, 380.0];
 
@@ -165,6 +168,10 @@ pub struct Engine {
     glue: Glue,
     room: f32,
     gain: f32,
+    /// Where the bells point, and how much the compressor does, on their way
+    /// to what is set.
+    away: f32,
+    lean: f32,
     // The last turn, and how much of it the host has had.
     out: [[f32; TURN]; 2],
     used: usize,
@@ -195,6 +202,8 @@ impl Engine {
             glue: Glue::new(fs),
             room: 0.0,
             gain: 1.0,
+            away: 0.0,
+            lean: 0.0,
             out: [[0.0; TURN]; 2],
             used: TURN,
             tick: 0,
@@ -228,19 +237,27 @@ impl Engine {
         if self.fresh || s.tone != self.set.tone {
             self.kit.set(&s.tone, self.fresh);
         }
-        if s.place != self.space.place() {
-            self.space.go(s.place);
-        }
         self.set = *s;
         self.band.roll_call(&s.rules, &s.style);
         self.arrange();
         if self.fresh || self.is_asleep() {
+            // Nobody hears it: no need to walk.
             for s in &mut self.stands {
                 s.now = s.to;
             }
             (self.room, self.gain) = self.faders();
+            (self.away, self.lean) = (s.aim, s.glue);
+            self.move_on();
         }
         self.fresh = false;
+    }
+
+    /// To the place that is asked for, which is silent when they get there.
+    fn move_on(&mut self) {
+        if self.set.place != self.space.place() {
+            self.space.go(self.set.place);
+            self.space.clear();
+        }
     }
 
     /// The room, and the last gain.
@@ -430,6 +447,7 @@ impl Engine {
             style.fall = style.fall.max(0.8);
         }
         let rules = self.set.rules;
+        self.away += WALK * (self.set.aim - self.away);
         let mut bus = [F4::default(); FINE];
         let mut horns = [[0.0f32; FINE]; LANES];
         let mut any = false;
@@ -472,10 +490,17 @@ impl Engine {
         }
         // What is still in the filters.
         self.tail = if any { 4 } else { self.tail.saturating_sub(1) };
-        let (room, gain) = self.faders();
-        self.room += 0.02 * (room - self.room);
+        let (mut room, gain) = self.faders();
+        // From one place to another: round a corner, out of earshot of both.
+        if self.set.place != self.space.place() {
+            room = 0.0;
+            if self.room < 1e-3 && since == 0 {
+                self.move_on();
+            }
+        }
+        self.room += WALK * (room - self.room);
         let was = self.gain;
-        self.gain += 0.02 * (gain - self.gain);
+        self.gain += WALK * (gain - self.gain);
         let step = (self.gain - was) / TURN as f32;
         let mut send = [[0.0f32; TURN]; 2];
         let [l, r] = &mut self.out;
@@ -488,7 +513,8 @@ impl Engine {
             send[1][i] = y[3];
         }
         self.space.run([&send[0], &send[1]], l, r, self.room, since);
-        self.glue.run(l, r, self.set.glue);
+        self.lean += WALK * (self.set.glue - self.lean);
+        self.glue.run(l, r, self.lean);
         for x in l.iter_mut().chain(r.iter_mut()) {
             *x = ceiling(*x);
         }
@@ -501,7 +527,7 @@ impl Engine {
         let step = s.step(FINE);
         let k = self.beam[seat];
         // Even a bell that points at us does not point at both ears.
-        let away = 0.75 * self.set.aim;
+        let away = 0.75 * self.away;
         let mut low = s.low;
         for (y, x) in bus.iter_mut().zip(x) {
             low += k * (x - low);

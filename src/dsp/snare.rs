@@ -135,6 +135,12 @@ impl Snare {
         }
     }
 
+    /// The same wires on another screw. They are where they were: put back
+    /// to rest under a head that is not, they would be flung off it.
+    pub fn tighten(&mut self, to: Self) {
+        *self = Self { y: self.y, v: self.v, ..to };
+    }
+
     pub fn settle(&mut self) {
         self.y = [0.0; WIRES];
         self.v = [0.0; WIRES];

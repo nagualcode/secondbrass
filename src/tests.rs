@@ -587,6 +587,99 @@ fn a_silent_band_sleeps_and_wakes_on_a_key() {
     assert!(top > 0.01, "no sound after waking: {top}");
 }
 
+/// A screw, a pillow or a wire that is moved while the drum rings: nothing
+/// flies off, and nothing more than a fiftieth of the stroke is heard of it.
+#[test]
+fn a_drum_can_be_tuned_while_it_rings() {
+    use crate::dsp::brass::tests::Treble;
+    use crate::dsp::kit::Stroke;
+    type Turn = (fn(&mut Settings, f32), f32, f32);
+    let turns: [Turn; 7] = [
+        (|s, v| s.tone.bass = v, -7.0, 7.0),
+        (|s, v| s.tone.bass = v, 0.0, 0.5),
+        (|s, v| s.tone.snare = v, 0.0, 0.5),
+        (|s, v| s.tone.muffle = v, 0.0, 1.0),
+        (|s, v| s.tone.wires = v, 0.0, 1.0),
+        (|s, v| s.tone.wires = v, 0.45, 0.50),
+        (|s, v| s.tone.ring = v, 0.3, 2.0),
+    ];
+    for (n, (turn, a, b)) in turns.into_iter().enumerate() {
+        for (from, to) in [(a, b), (b, a)] {
+            for stroke in [Stroke::Bass, Stroke::Snare, Stroke::Ting] {
+                let mut s = plain(&[]);
+                turn(&mut s, from);
+                let mut e = engine(48_000.0, &s);
+                e.strike(stroke, 0.8);
+                let (mut treble, mut before, mut seam, mut top) = (Treble::default(), 0.0f32, 0.0f32, 0.0f32);
+                for ms in 0..200 {
+                    if ms == 100 {
+                        turn(&mut s, to);
+                        e.set(&s);
+                    }
+                    for x in render(&mut e, 0.001) {
+                        let t = treble.of(x);
+                        if ms < 100 {
+                            top = top.max(x.abs());
+                            before = if ms < 65 { 0.0 } else { before.max(t) };
+                        } else {
+                            seam = seam.max(t);
+                        }
+                    }
+                }
+                assert!(seam < (3.0 * before).max(0.02 * top), "{n}, {stroke:?}, {from} to {to}: {before} -> {seam}, the stroke {top}");
+            }
+        }
+    }
+}
+
+/// A knob, a wheel or another place, all the way at once, in the middle of a
+/// chord: above five kilohertz that is hardly more than the chord itself.
+#[test]
+fn nothing_one_can_turn_ticks() {
+    use crate::dsp::brass::tests::Treble;
+    type Turn = (&'static str, fn(&mut Engine, &mut Settings, bool));
+    let turns: [Turn; 11] = [
+        ("glue", |_, s, up| s.glue = f32::from(up)),
+        ("place", |_, s, up| s.place = if up { crate::dsp::space::Place::Bridge } else { crate::dsp::space::Place::Studio }),
+        ("room", |_, s, up| s.room = f32::from(up)),
+        ("aim", |_, s, up| s.aim = f32::from(up)),
+        ("distance", |_, s, up| s.far = f32::from(up)),
+        ("level", |_, s, up| s.level = [1.0 + f32::from(up); SECTIONS]),
+        ("pan", |_, s, up| s.pan = [f32::from(up) - 0.5; SECTIONS]),
+        ("growl", |_, s, up| s.style.growl = f32::from(up)),
+        ("bend", |e, _, up| e.band.set_bend(0, f32::from(up))),
+        ("bend down", |e, _, up| e.band.set_bend(0, -f32::from(up))),
+        ("breath", |e, _, up| e.control(11, if up { 1.0 } else { 0.3 })),
+    ];
+    for (name, turn) in turns {
+        for up in [true, false] {
+            let mut s = plain(&[]);
+            let mut e = Engine::new(48_000.0);
+            turn(&mut e, &mut s, !up);
+            e.set(&s);
+            for key in [41, 58, 62, 65, 70, 74] {
+                e.note_on(key, 0.5, 0);
+            }
+            let (mut treble, mut chord, mut seam) = (Treble::default(), 0.0f32, 0.0f32);
+            for ms in 0..1800 {
+                if ms == 900 {
+                    turn(&mut e, &mut s, up);
+                    e.set(&s);
+                }
+                for x in render(&mut e, 0.001) {
+                    let t = treble.of(x);
+                    match ms {
+                        600..900 | 1500.. => chord = chord.max(t),
+                        900..960 => seam = seam.max(t),
+                        _ => {}
+                    }
+                }
+            }
+            assert!(seam < 3.0 * chord, "{name}, {}: {chord} -> {seam}", if up { "up" } else { "down" });
+        }
+    }
+}
+
 /// Too much level is turned down, not squared off.
 #[test]
 fn the_ceiling_is_never_reached() {

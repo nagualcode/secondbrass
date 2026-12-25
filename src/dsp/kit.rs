@@ -129,21 +129,57 @@ pub struct Kit {
     tone: Tone,
     /// Loudest of each since last asked, for the picture.
     pub loud: [f32; PIECES],
+    mends: [Mend; HEARD.len()],
+    /// What a mend keeps from one sample to the next, and what it gives.
+    lasts: [f32; 2],
+}
+
+/// A drum that is tuned while it rings is another drum from one sample to
+/// the next. The difference is let go in a few milliseconds.
+#[derive(Clone, Copy, Default)]
+struct Mend {
+    /// The last sample there was.
+    last: f32,
+    torn: bool,
+    gap: [f32; 2],
+}
+
+impl Mend {
+    fn run(&mut self, x: &mut [f32], [keep, give]: [f32; 2]) {
+        if std::mem::take(&mut self.torn) {
+            self.gap = [self.last - x[0], 0.0];
+        }
+        if self.gap[0].abs() + self.gap[1].abs() > 1e-6 {
+            for x in x.iter_mut() {
+                *x += self.gap[0] + self.gap[1];
+                self.gap = [keep * self.gap[0], keep * (self.gap[1] + give * self.gap[0])];
+            }
+        }
+        self.last = x[x.len() - 1];
+    }
 }
 
 impl Kit {
     pub fn new(fs: f64, seed: u64) -> Self {
         let who = Person { cents: 0.0, ring: 1.0, hard: 1.0, reach: 1.0, strength: 1.0 };
-        let mut s = Self { drums: HEARD.map(|k| Drum::new(&designs()[k as usize], fs, who, seed + k as u64)), people: People::new(fs, seed), tone: Tone::default(), loud: [0.0; PIECES] };
+        let mut s = Self {
+            drums: HEARD.map(|k| Drum::new(&designs()[k as usize], fs, who, seed + k as u64)),
+            people: People::new(fs, seed),
+            tone: Tone::default(),
+            loud: [0.0; PIECES],
+            mends: [Mend::default(); HEARD.len()],
+            lasts: [(-1.0 / (0.001 * fs)).exp() as f32, (1.0 / (0.001 * fs)) as f32],
+        };
         s.set(&Tone::default(), true);
         s
     }
 
     /// Tighten a screw, put a pillow in. Cheap where nothing has changed.
     pub fn set(&mut self, t: &Tone, all: bool) {
-        for (d, k) in self.drums.iter_mut().zip(HEARD) {
+        for ((d, m), k) in self.drums.iter_mut().zip(&mut self.mends).zip(HEARD) {
             let want = setup(k, t);
             if all || want != setup(k, &self.tone) {
+                m.torn = !d.is_idle();
                 d.retune(want);
             }
         }
@@ -178,6 +214,7 @@ impl Kit {
         }
         self.people.silence();
         self.loud = [0.0; PIECES];
+        self.mends = [Mend::default(); HEARD.len()];
     }
 
     pub fn is_idle(&self) -> bool {
@@ -188,10 +225,13 @@ impl Kit {
     /// that says false is left alone. `tick` as in [`Drum::play`].
     pub fn run(&mut self, out: &mut [[f32; RUN]; PIECES], n: usize, tick: Option<u32>) -> [bool; PIECES] {
         let mut on = [false; PIECES];
-        for (i, (d, out)) in self.drums.iter_mut().zip(out.iter_mut()).enumerate() {
-            if !d.is_idle() {
+        for (i, ((d, m), out)) in self.drums.iter_mut().zip(&mut self.mends).zip(out.iter_mut()).enumerate() {
+            if d.is_idle() {
+                *m = Mend::default();
+            } else {
                 out[..n].fill(0.0);
                 d.play(&mut out[..n], tick);
+                m.run(&mut out[..n], self.lasts);
                 on[i] = true;
             }
         }

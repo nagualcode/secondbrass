@@ -263,7 +263,7 @@ impl Drum {
         if new_wires && self.snare.is_some() {
             let mut r = Rng::new(0x5EED ^ (self.who.cents * 1000.0) as i64 as u64);
             if let Some(s) = self.snare.as_deref_mut() {
-                *s = Snare::new(self.d, self.fs, f64::from(set.wires), &mut r);
+                s.tighten(Snare::new(self.d, self.fs, f64::from(set.wires), &mut r));
             }
         }
         if let Some(s) = self.snare.as_deref_mut() {

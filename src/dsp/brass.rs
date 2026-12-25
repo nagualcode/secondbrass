@@ -3,7 +3,7 @@
 
 use super::horn::{Attack, Breath, Buzz, FINE, LANES, Pack};
 use super::mouth::{Horn, Mouth, hz};
-use super::player::{Gesture, Live, Manner, Player, SOUSAPHONIST, Style, TROMBONIST, TRUMPETER};
+use super::player::{Gesture, Live, Manner, Player, SOUSAPHONIST, Style, TROMBONIST, TRUMPETER, open};
 use super::quick::{exp, exp2};
 
 /// The part of playing that needs an ear: which resonance one is on, how
@@ -27,9 +27,18 @@ struct Lip {
 
 /// The ear corrects no further than this, cents.
 const EAR: f32 = 60.0;
-/// Time it takes to shut a horn between two steps of the ladder, s.
-const HUSH: f32 = 0.003;
+/// Time it takes to shut a horn between two steps of the ladder, s, and how
+/// long it stays shut before the next note is let into it.
+const HUSH: f32 = SHUTS + SHUT;
+const SHUT: f32 = 0.0015;
 const SHARE: f32 = 0.6;
+/// A horn that still says this much, Pa, is shut before the next note. Not
+/// much: there is more in the tube than gets out of it.
+pub const RINGS: f32 = 0.004;
+/// How long it is remembered to have said so, s.
+pub const FADES: f32 = 0.020;
+/// Whatever shuts a horn, it takes at least this long, s.
+const SHUTS: f32 = 0.003;
 
 impl Lip {
     fn new(h: Horn) -> Self {
@@ -83,7 +92,7 @@ impl Lip {
         self.pause = if step { 1.0 } else { self.pause * exp(-dt / 0.006) };
         b.pressure *= g.breath * (1.0 - self.pause);
         b.width *= g.tongue * (1.0 - self.pause);
-        b.open = if self.hush > 0.0 { self.hush / HUSH } else { (4.0 * g.tongue).min(1.0) * (1.0 - self.pause) };
+        b.open = if self.hush > 0.0 { (self.hush - SHUT).max(0.0) / (HUSH - SHUT) } else { open(g.tongue) * (1.0 - self.pause) };
         let up = f32::from(self.n + 1) / f32::from(self.n);
         b.lips *= self.grip * (1.0 + g.shake * (up * 1.03 - 1.0));
         let want = m.tube(self.n, f * exp2(self.ear / 1200.0), d);
@@ -103,7 +112,8 @@ impl Lip {
 
     /// Compare what the lips do with what was meant.
     fn listen(&mut self, buzz: &mut Buzz, g: &Gesture, fs: f32) {
-        if !g.sounding || g.falling || g.shake > 0.02 || g.since < 0.03 {
+        // On the way to another note there is nothing to compare with.
+        if !g.sounding || g.falling || g.way < 1.0 || g.shake > 0.02 || g.since < 0.03 {
             buzz.forget();
             return;
         }
@@ -132,6 +142,8 @@ pub struct Section {
     lips: [Lip; LANES],
     breath: [Breath; LANES],
     pub now: [Gesture; LANES],
+    rung: [f32; LANES],
+    fade: f32,
     dt: f32,
     quiet: u32,
     asleep: bool,
@@ -156,6 +168,8 @@ impl Section {
             lips: horns.map(Lip::new),
             breath: [Breath::default(); LANES],
             now: [Gesture::default(); LANES],
+            rung: [0.0; LANES],
+            fade: exp(-dt / FADES),
             dt,
             quiet: 0,
             asleep: true,
@@ -173,6 +187,7 @@ impl Section {
         }
         self.breath = [Breath::default(); LANES];
         self.now = [Gesture::default(); LANES];
+        self.rung = [0.0; LANES];
         self.asleep = true;
     }
 
@@ -192,11 +207,17 @@ impl Section {
             return false;
         }
         for l in 0..LANES {
+            // The loudest of the last period or so: a wave goes through zero.
+            self.rung[l] = self.pack.loud[l].max(self.rung[l] * self.fade);
+            self.players[l].rings = self.rung[l] > RINGS;
             let g = self.players[l].tick(style, &live[l]);
             let fresh = !self.now[l].sounding;
             self.now[l] = g;
             if g.sounding {
-                let (b, attack) = self.lips[l].shape(&g, style, self.dt);
+                let (mut b, attack) = self.lips[l].shape(&g, style, self.dt);
+                if attack.is_none() {
+                    b.open = b.open.max(self.breath[l].open - self.dt / SHUTS);
+                }
                 self.breath[l] = b;
                 if fresh || attack.is_some() {
                     self.pack.place(l, b.extra);
@@ -233,7 +254,7 @@ impl Section {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Whatever is in a horn when nobody blows it dies away.
@@ -289,34 +310,62 @@ mod tests {
         }
     }
 
-    /// Lips that change step in the middle of a breath do not click.
-    #[test]
-    fn a_slur_does_not_click() {
-        let st = Style { loose: 0.0, scoop: 0.0, vibrato: 0.0, air: 0.0, ..Style::default() };
-        for (h, from, to) in [(Horn::Trumpet, 74.0, 70.0), (Horn::Trumpet, 65.0, 67.0), (Horn::Trombone, 53.0, 58.0)] {
-            let mut s = Section::new([h, Horn::Trumpet, Horn::Trumpet, Horn::Trumpet], 48_000.0, 3);
-            let mut b = [[0.0f32; FINE]; LANES];
-            s.players[0].play(from, 0.45, false, 0.0, 0.0, true);
-            // What is left after taking differences twice is mostly treble.
-            let (mut d, mut before, mut during) = ([0.0f32; 2], 0.0f32, 0.0f32);
-            for i in 0..3000 {
-                if i == 1800 {
-                    s.players[0].play(to, 0.45, true, 0.0, 0.0, true);
-                }
-                s.run(&st, &[Live::default(); LANES], &mut b);
-                for x in b[0] {
-                    let mut x = x;
-                    for d in &mut d {
-                        (x, *d) = (x - *d, x);
-                    }
-                    if (1200..1800).contains(&i) {
-                        before = before.max(x.abs());
-                    } else if (1800..2400).contains(&i) {
-                        during = during.max(x.abs());
-                    }
-                }
+    /// What a tick would be heard by: differences take the bass away, two
+    /// slack springs what only bats hear.
+    #[derive(Default)]
+    pub struct Treble([f32; 6]);
+
+    impl Treble {
+        pub fn of(&mut self, x: f32) -> f32 {
+            let mut x = x;
+            let (soft, hard) = self.0.split_at_mut(2);
+            for s in soft {
+                *s += 0.5 * (x - *s);
+                x = *s;
             }
-            assert!(during < 2.5 * before, "{h:?} {from} to {to}: {before} -> {during}");
+            for d in hard {
+                (x, *d) = (x - *d, x);
+            }
+            x.abs()
+        }
+    }
+
+    /// Notes that follow one another do not tick, whether on one breath,
+    /// tongued, or a moment after the last one has stopped: above five
+    /// kilohertz the seam is hardly more than either note.
+    #[test]
+    fn a_new_note_does_not_tick() {
+        use Horn::{Sousaphone, Trombone, Trumpet};
+        let st = Style { loose: 0.0, scoop: 0.0, vibrato: 0.0, air: 0.0, ..Style::default() };
+        // Slurred, tongued, or so many ms after the end of the last.
+        for how in [-1i32, 0, 20, 50, 80] {
+            for (h, from, to) in [(Trumpet, 74.0, 70.0), (Trumpet, 65.0, 67.0), (Trumpet, 55.0, 60.0), (Trombone, 53.0, 58.0), (Trombone, 44.0, 47.0), (Trombone, 50.0, 48.0), (Sousaphone, 34.0, 36.0), (Sousaphone, 49.0, 44.0), (Sousaphone, 28.0, 30.0)] {
+                let mut s = Section::new([h, Trumpet, Trumpet, Trumpet], 48_000.0, 3);
+                let mut b = [[0.0f32; FINE]; LANES];
+                s.players[0].play(from, 0.45, false, 0.0, 0.0, true);
+                let (mut treble, mut notes, mut seam) = (Treble::default(), 0.0f32, 0.0f32);
+                // A slur takes its time; a tongue has done with the last note
+                // in a hundredth of a second.
+                let over = if how < 0 { 2400 } else { 1836 };
+                for i in 0..3300 {
+                    if how > 0 && i == 1800 - 3 * how {
+                        s.players[0].stop(0.0, 0.0);
+                    }
+                    if i == 1800 {
+                        s.players[0].play(to, 0.45, how < 0, 0.0, 0.0, true);
+                    }
+                    s.run(&st, &[Live::default(); LANES], &mut b);
+                    for x in b[0] {
+                        let t = treble.of(x);
+                        if (1200..1500).contains(&i) || i >= 2700 {
+                            notes = notes.max(t);
+                        } else if (1540..over).contains(&i) {
+                            seam = seam.max(t);
+                        }
+                    }
+                }
+                assert!(seam < 4.0 * notes, "{h:?} {from} to {to}, {how}: {notes} -> {seam}");
+            }
         }
     }
 }

@@ -140,6 +140,12 @@ pub struct Player {
     queue: [(f32, Do); QUEUE],
     queued: usize,
     state: State,
+    /// The horn still rings with the last note (told by whoever hears it).
+    pub rings: bool,
+    /// Key and velocity of the note behind the tongue.
+    next: [f32; 2],
+    /// What the hands do, as the horn has it.
+    hands: Live,
     // The note.
     key: f32,
     vel: f32,
@@ -192,6 +198,9 @@ impl Player {
             queue: [(0.0, Do::Stop); QUEUE],
             queued: 0,
             state: State::Silent,
+            rings: false,
+            next: [60.0, 0.7],
+            hands: Live::default(),
             key: 60.0,
             vel: 0.7,
             from: 60.0,
@@ -266,7 +275,11 @@ impl Player {
 
     /// The note being played or about to be, if any.
     pub fn note(&self) -> Option<f32> {
-        (0..self.queued).rev().find_map(|i| if let Do::Play { key, .. } = self.queue[i].1 { Some(key) } else { None }).or(matches!(self.state, State::Ready(_) | State::Blowing).then_some(self.key))
+        (0..self.queued).rev().find_map(|i| if let Do::Play { key, .. } = self.queue[i].1 { Some(key) } else { None }).or(match self.state {
+            State::Ready(_) => Some(self.next[0]),
+            State::Blowing => Some(self.key),
+            _ => None,
+        })
     }
 
     fn begin(&mut self, what: Do, style: &Style) {
@@ -283,9 +296,9 @@ impl Player {
             }
             Do::Play { key, vel, slur } => {
                 let sounding = matches!(self.state, State::Blowing) || (self.state == State::Leaving && self.gone < 0.02);
-                let here = self.pitch();
-                self.vel = vel;
                 if slur && sounding {
+                    let here = self.pitch();
+                    self.vel = vel;
                     self.from = here;
                     self.key = key;
                     self.way = 0.0;
@@ -297,19 +310,35 @@ impl Player {
                     self.state = State::Blowing;
                     return;
                 }
-                self.key = key;
-                self.from = key;
-                self.way = 1.0;
-                self.mood = 0.12 * self.rng.gauss().clamp(-2.0, 2.0);
-                self.miss = (6.0 + 26.0 * style.loose) * self.rng.gauss().clamp(-1.8, 1.2);
-                self.scoop = style.scoop * self.manner.scoop * (0.55 + 0.45 * self.rng.uniform() as f32) * (0.4 + 0.6 * vel);
-                self.pace = 0.93 + 0.14 * self.rng.uniform() as f32;
-                self.vib = 0.0;
-                // Straight from the last note: the tongue has to come up
-                // first.
-                self.state = State::Ready(if sounding { 0.010 } else { 0.0 });
+                // Straight from the last note, the tongue has to come up
+                // first, and until it has, that one is what is heard.
+                self.next = [key, vel];
+                self.state = State::Ready(match self.state {
+                    State::Ready(left) => left,
+                    _ if sounding => 0.010,
+                    _ if self.rings => 0.0045,
+                    _ => 0.0,
+                });
             }
         }
+    }
+
+    /// The tongue lets go of the next note.
+    fn speak(&mut self, style: &Style) {
+        let [key, vel] = self.next;
+        self.key = key;
+        self.from = key;
+        self.vel = vel;
+        self.way = 1.0;
+        self.mood = 0.12 * self.rng.gauss().clamp(-2.0, 2.0);
+        self.miss = (6.0 + 26.0 * style.loose) * self.rng.gauss().clamp(-1.8, 1.2);
+        self.scoop = style.scoop * self.manner.scoop * (0.55 + 0.45 * self.rng.uniform() as f32) * (0.4 + 0.6 * vel);
+        self.pace = 0.93 + 0.14 * self.rng.uniform() as f32;
+        self.vib = 0.0;
+        self.since = 0.0;
+        self.accent = 0.42 * style.attack * (0.35 + 0.65 * vel);
+        self.tongue = 0.0;
+        self.state = State::Blowing;
     }
 
     fn pitch(&self) -> f32 {
@@ -331,13 +360,25 @@ impl Player {
                 i += 1;
             }
         }
+        // Wheels and pedals come in steps, and sometimes in leaps; people do
+        // not.
+        let mut want = *live;
+        want.press = (style.growl + live.press).min(1.0);
+        let k = (dt / 0.010).min(1.0);
+        if self.now.sounding {
+            let h = &mut self.hands;
+            h.bend += k * (want.bend - h.bend);
+            h.wheel += k * (want.wheel - h.wheel);
+            h.press += k * (want.press - h.press);
+            h.breath += k * (want.breath - h.breath);
+        } else {
+            self.hands = want;
+        }
+        let live = self.hands;
         let mut start = false;
         if let State::Ready(left) = self.state {
             if left <= 0.0 {
-                self.state = State::Blowing;
-                self.since = 0.0;
-                self.accent = 0.42 * style.attack * (0.35 + 0.65 * self.vel);
-                self.tongue = 0.0;
+                self.speak(style);
                 start = true;
             } else {
                 self.state = State::Ready(left - dt);
@@ -408,7 +449,7 @@ impl Player {
         self.shake = (self.shake + dt * (6.3 * self.pace)).fract();
         let shake = if shaking > 0.0 { shaking * pow(0.5 - 0.5 * (TAU * self.shake).cos(), 0.7) } else { 0.0 };
         // A voice below the note, never quite in tune with it.
-        let growl = (style.growl + live.press).min(1.0);
+        let growl = live.press;
         let sung = super::mouth::hz(key) * 0.5;
         let sung = if sung > 230.0 { 0.5 * sung } else { sung } * 1.045;
         self.voice += dt * 8.0 * (sung.clamp(62.0, 240.0) * (1.0 + 0.02 * self.drift[0]) - self.voice);
@@ -441,6 +482,12 @@ impl Player {
         };
         self.now
     }
+}
+
+/// How open a horn is for a tongue that is this far out of the way: shut some
+/// time before it lets go, open as soon as it is not in front of the lips.
+pub fn open(tongue: f32) -> f32 {
+    ((tongue - 0.045) / 0.2).clamp(0.0, 1.0)
 }
 
 /// From a key's velocity (0 … 1) to a strength: the street starts at mf.

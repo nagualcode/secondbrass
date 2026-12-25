@@ -5,12 +5,13 @@ pub struct Glue {
     fs: f32,
     env: f32,
     gain: f32,
+    makeup: f32,
     low: [f32; 2],
 }
 
 impl Glue {
     pub fn new(fs: f64) -> Self {
-        Self { fs: fs as f32, env: 0.0, gain: 1.0, low: [0.0; 2] }
+        Self { fs: fs as f32, env: 0.0, gain: 1.0, makeup: 1.0, low: [0.0; 2] }
     }
 
     pub fn clear(&mut self) {
@@ -21,11 +22,13 @@ impl Glue {
 
     /// `amount` 0 … 1: threshold −6 … −26 dB, ratio up to 4.
     pub fn run(&mut self, l: &mut [f32], r: &mut [f32], amount: f32) {
-        if amount <= 0.001 {
+        if amount <= 0.001 && self.gain > 0.999 {
             self.gain = 1.0;
+            self.makeup = 1.0;
         } else {
             let thr = 10f32.powf((-6.0 - 20.0 * amount) / 20.0);
-            let slope = 1.0 - 1.0 / (1.3 + 2.7 * amount);
+            // Lets go altogether on the way to nothing.
+            let slope = (1.0 - 1.0 / (1.3 + 2.7 * amount)) * (amount / 0.03).min(1.0);
             let makeup = 10f32.powf(9.0 * amount * slope / 20.0);
             let detect = 1.0 - (-1.0 / (0.004 * self.fs)).exp();
             let attack = 1.0 - (-1.0 / (0.011 * self.fs)).exp();
@@ -33,7 +36,9 @@ impl Glue {
             // The detector hears less of the bass drum, or it would pump
             // everything else.
             let hp = 1.0 - (-std::f32::consts::TAU * 90.0 / self.fs).exp();
+            let step = (makeup - self.makeup) / l.len().max(1) as f32;
             for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+                self.makeup += step;
                 self.low[0] += hp * (*a - self.low[0]);
                 self.low[1] += hp * (*b - self.low[1]);
                 let (x, y) = (*a - 0.75 * self.low[0], *b - 0.75 * self.low[1]);
@@ -41,7 +46,7 @@ impl Glue {
                 let lv = (2.0 * self.env).sqrt();
                 let want = if lv > thr { (thr / lv).powf(slope) } else { 1.0 };
                 self.gain += if want < self.gain { attack } else { release } * (want - self.gain);
-                let g = self.gain * makeup;
+                let g = self.gain * self.makeup;
                 *a *= g;
                 *b *= g;
             }
