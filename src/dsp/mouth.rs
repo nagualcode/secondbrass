@@ -1,0 +1,251 @@
+//! What a player's mouth does for a note: how hard to blow, how tight to
+//! hold the lips, which resonance of the horn to buzz on, how much tube to
+//! add. The numbers were found by letting the model play the notes of
+//! recorded players and comparing the harmonics (docs/ACOUSTICS.md, §6); the
+//! tuning by letting it play every note and listening
+//! (`secondbrass-render tune`).
+
+use super::horn::{Attack, Breath, C, HornSpec};
+use super::horns;
+use super::tuning;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Horn {
+    Trumpet = 0,
+    Trombone = 1,
+    Sousaphone = 2,
+}
+
+/// A trained mouth, for one kind of horn.
+#[derive(Debug)]
+pub struct Mouth {
+    pub horn: Horn,
+    pub spec: &'static HornSpec,
+    /// Pitch the numbers below are for, Hz.
+    pub at: f64,
+    /// Opening at rest (mm), and how it closes towards the treble.
+    pub rest: f64,
+    pub rest_fall: f64,
+    /// How far 1 kPa pushes the lips (mm), and how that falls with pitch.
+    pub give: f64,
+    pub give_fall: f64,
+    pub q: f64,
+    /// Width of the gap, mm.
+    pub width: f64,
+    /// Lips' own pitch against the note. From the key `alone` on the horn
+    /// helps less and less, and over so many keys the lips come to know the
+    /// note themselves, this well.
+    pub lips: f64,
+    pub alone: [f64; 3],
+    /// Nobody plays the highest notes softly, or the lowest at full blast:
+    /// keys from where on, and strength for each one further.
+    pub soft: [f32; 2],
+    pub loud: [f32; 2],
+    /// Pressure for pp, mf and ff, kPa, and how it grows with pitch.
+    pub blow: [f64; 3],
+    pub blow_rise: f64,
+    /// And how much more both ends of the range take.
+    pub blow_bow: f64,
+    pub contact: f64,
+    /// A steady tone, for one to begin with: how far the lips swing against
+    /// how far the breath holds them open; the wave in the tube against the
+    /// breath, and by how much (rad) the lips are ahead of it. All with the
+    /// logarithm of the pitch.
+    pub swing: f64,
+    pub wave: [f64; 2],
+    pub lag: [f64; 3],
+    /// How much wider the lips rest for each step in strength.
+    pub wider: f64,
+    pub edge: f64,
+    /// Highest note (key number) played on each resonance.
+    pub chart: &'static [(f32, u8)],
+    /// Lowest and highest key it will play; the most tube it has, m.
+    pub low: f32,
+    pub high: f32,
+    pub reach: f32,
+}
+
+pub fn hz(key: f32) -> f32 {
+    440.0 * 2f32.powf((key - 69.0) / 12.0)
+}
+
+pub fn key_of(hz: f32) -> f32 {
+    69.0 + 12.0 * (hz / 440.0).log2()
+}
+
+/// Resonances of a B♭ trumpet, a tenor trombone and a BB♭ sousaphone, and
+/// the keys (at concert pitch) they are used for.
+const TRUMPET_CHART: &[(f32, u8)] = &[(58.5, 2), (65.5, 3), (70.5, 4), (74.5, 5), (77.5, 6), (79.5, 7), (82.5, 8), (84.5, 9), (86.5, 10), (99.0, 12)];
+const TROMBONE_CHART: &[(f32, u8)] = &[(34.5, 1), (46.5, 2), (53.5, 3), (58.5, 4), (62.5, 5), (65.5, 6), (70.5, 8), (72.5, 9), (74.5, 10), (90.0, 12)];
+const SOUSAPHONE_CHART: &[(f32, u8)] = &[(34.5, 2), (41.5, 3), (46.5, 4), (50.5, 5), (53.5, 6), (58.5, 8), (75.0, 9)];
+
+pub static MOUTHS: [Mouth; 3] = [
+    Mouth {
+        horn: Horn::Trumpet,
+        spec: &horns::TRUMPET,
+        at: 466.0,
+        rest: 0.093,
+        rest_fall: 1.604,
+        give: 0.05255,
+        give_fall: 1.591,
+        q: 10.1,
+        width: 6.153,
+        lips: 0.8412,
+        alone: [82.5, 5.5, 0.97],
+        soft: [83.5, 0.9],
+        loud: [50.0, 0.28],
+        blow: [4.308, 6.167, 9.636],
+        blow_rise: 0.6994,
+        blow_bow: -0.4045,
+        contact: 1.438,
+        swing: 2.4,
+        wave: [0.44, -0.33],
+        lag: [1.05, 0.52, 0.61],
+        wider: 2.911,
+        edge: 1.49,
+        chart: TRUMPET_CHART,
+        low: 50.0,
+        high: 91.0,
+        reach: 0.95,
+    },
+    Mouth {
+        horn: Horn::Trombone,
+        spec: &horns::TROMBONE,
+        at: 233.0,
+        rest: 0.2541,
+        rest_fall: 0.6439,
+        give: 0.2455,
+        give_fall: 0.6508,
+        q: 7.073,
+        width: 9.85,
+        lips: 0.8389,
+        alone: [72.0, 4.0, 0.905],
+        soft: [67.5, 0.27],
+        loud: [28.0, 0.35],
+        blow: [0.8236, 2.897, 4.94],
+        blow_rise: 0.1181,
+        blow_bow: -0.2096,
+        contact: 0.3283,
+        swing: 2.4,
+        wave: [0.70, -0.27],
+        lag: [0.70, 0.47, 0.61],
+        wider: 2.101,
+        edge: 0.7379,
+        chart: TROMBONE_CHART,
+        low: 33.0,
+        high: 78.0,
+        reach: 2.4,
+    },
+    Mouth {
+        horn: Horn::Sousaphone,
+        spec: &horns::SOUSAPHONE,
+        at: 87.0,
+        rest: 0.8299,
+        rest_fall: 0.5535,
+        give: 0.2375,
+        give_fall: 0.3367,
+        q: 12.54,
+        width: 15.15,
+        lips: 0.8354,
+        alone: [60.0, 3.0, 0.87],
+        soft: [56.0, 0.35],
+        loud: [18.0, 0.35],
+        blow: [1.798, 3.13, 4.393],
+        blow_rise: -0.09718,
+        blow_bow: -0.1102,
+        contact: 1.001,
+        swing: 3.8,
+        wave: [0.82, -0.36],
+        lag: [0.58, 0.44, 0.70],
+        wider: 1.503,
+        edge: 1.212,
+        chart: SOUSAPHONE_CHART,
+        low: 23.0,
+        high: 63.0,
+        reach: 4.2,
+    },
+];
+
+impl Mouth {
+    pub fn of(h: Horn) -> &'static Self {
+        &MOUTHS[h as usize]
+    }
+
+    /// The resonance a key is normally played on.
+    pub fn resonance(&self, key: f32) -> u8 {
+        self.chart.iter().find(|(top, _)| key <= *top).or(self.chart.last()).map_or(4, |c| c.1)
+    }
+
+    /// Everything but the tube for a note of `f` Hz blown with strength `d`
+    /// (0 pp, 1 mf, 2 ff, and on to 3).
+    pub fn breath(&self, f: f32, d: f32) -> Breath {
+        let r = f64::from(f) / self.at;
+        let key = key_of(f);
+        let least = (key - self.soft[0]).max(0.0) * self.soft[1];
+        let most = (1.0 + (key - self.loud[0]).max(0.0) * self.loud[1]).min(3.5);
+        let d = f64::from(d.max(if least > 0.0 { least } else { -1.0 }).min(most));
+        let [p0, p1, p2] = self.blow.map(f64::ln);
+        let ln = if d < 1.0 {
+            p0 + (p1 - p0) * d
+        } else if d < 2.0 {
+            p1 + (p2 - p1) * (d - 1.0)
+        } else {
+            // Nobody has twice as much to give.
+            p2 + (p2 - p1).max(0.25) * 0.75 * (d - 2.0)
+        };
+        // At full strength the horn is of some help a little longer.
+        let late = (d - 2.0).clamp(0.0, 1.0);
+        let [from, over, know] = self.alone;
+        let high = ((f64::from(key) - from) / over).clamp(0.0, 1.0).powf(1.0 + late);
+        Breath {
+            pressure: (ln + self.blow_rise * r.ln() + self.blow_bow * r.ln().powi(2)).exp() as f32,
+            lips: (f64::from(f) * (self.lips + (know - self.lips) * high)) as f32,
+            rest: (self.rest * r.powf(-self.rest_fall) * self.wider.powf(d.clamp(-0.5, 2.6) - 1.0)) as f32,
+            give: (self.give * r.powf(-self.give_fall)) as f32,
+            q: self.q as f32,
+            width: self.width as f32,
+            contact: self.contact as f32,
+            edge: self.edge as f32,
+            ..Breath::default()
+        }
+    }
+
+    /// How a note of `f` Hz with this breath begins when it is `share` there
+    /// from the first moment.
+    pub fn attack(&self, f: f32, b: &Breath, share: f32) -> Attack {
+        let x = (f64::from(f) / self.at).ln();
+        let open = b.rest + b.give * b.pressure;
+        let [w0, w1] = self.wave;
+        let [l0, l1, l2] = self.lag;
+        Attack { hz: f, mean: 1.2 * open, swing: share * self.swing as f32 * open, lag: (l0 + l1 * x + l2 * x.max(0.0).powi(2)) as f32, wave: share * b.pressure * (w0 + w1 * x).max(0.05) as f32 }
+    }
+
+    /// Tube to add for resonance `n` to carry a note of `f` Hz.
+    pub fn tube(&self, n: u8, f: f32, d: f32) -> f32 {
+        self.tube_at(n, f * tuning::aim(self.horn, key_of(f), d))
+    }
+
+    /// Tube that puts resonance `n` at `aim` Hz.
+    pub fn tube_at(&self, n: u8, aim: f32) -> f32 {
+        let open = self.spec.open[usize::from(n) - 1];
+        (f64::from(n) * C * 0.5 * (1.0 / f64::from(aim) - 1.0 / open)) as f32
+    }
+
+    /// The resonance to go on with while the pitch moves to `f`: the same as
+    /// long as there is tube for it.
+    pub fn follow(&self, n: u8, f: f32, d: f32) -> u8 {
+        let mut n = n;
+        for _ in 0..12 {
+            let x = self.tube(n, f, d);
+            if x < -0.12 && usize::from(n) < self.spec.open.len() {
+                // Too high for this one even with nothing added.
+                n += 1;
+            } else if x > self.reach && n > 1 {
+                n -= 1;
+            } else {
+                break;
+            }
+        }
+        n
+    }
+}

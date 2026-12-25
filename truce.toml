@@ -1,0 +1,22 @@
+[vendor]
+name = "Jardim Sonoro"
+id = "com.jardimsonoro"
+url = "https://github.com/nagualcode/secondbrass"
+au_manufacturer = "JdSn"
+
+[[plugin]]
+name = "Second Brass"
+bundle_id = "secondbrass"
+crate = "secondbrass"
+category = "instrument"
+description = """
+A New Orleans brass band, modelled from the lips out: trumpets, trombones, \
+a tenor saxophone, a sousaphone, a snare, a bass drum with a cymbal on top, \
+and the street they walk down. One keyboard plays all of them, or each its \
+own MIDI channel.
+"""
+fourcc = "ScBr"
+au3_subtype = "ScBX"
+au_tag = "Synthesizer"
+vst3_subcategory = "Synth"
+au3_name = "Second Brass (AUv3)"

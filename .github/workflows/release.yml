@@ -1,0 +1,311 @@
+# Tests, builds, validates and packs the plug-in on macOS, Windows and Linux.
+#
+# A tag v1.2.3, or a run by hand with "publish" ticked, also makes the GitHub
+# release (the second makes the tag as well). A run by hand without it is a
+# rehearsal: the archives are attached to the run, nothing is published.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release (and its tag) with the archives"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  TRUCE_VERSION: "6.3.0"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
+          # The plug-in reports the version of Cargo.toml to its host: a tag
+          # that says something else is a mistake.
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "${version}" ]]; then
+            echo "Tag ${GITHUB_REF#refs/tags/} but Cargo.toml says ${version}" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Release version: ${version}"
+
+  build:
+    needs: version
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-15
+            slug: macOS-arm64
+            formats: "--clap --vst3 --au2"
+            standalone_bin: secondbrass-standalone
+          - name: Windows (x86_64)
+            os: windows-2022
+            slug: Windows-x86_64
+            formats: "--clap --vst3"
+            standalone_bin: secondbrass-standalone.exe
+          - name: Linux (x86_64)
+            os: ubuntu-22.04
+            slug: Linux-x86_64
+            formats: "--clap --vst3"
+            standalone_bin: secondbrass-standalone
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libasound2-dev \
+            libjack-jackd2-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxcb1-dev libxcb-icccm4-dev libxcb-dri2-0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            libfontconfig1-dev libfreetype6-dev \
+            libwayland-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.slug }}
+
+      - name: Install cargo-truce
+        shell: bash
+        run: cargo install cargo-truce --version "${TRUCE_VERSION}"
+
+      - name: Run tests
+        shell: bash
+        run: cargo test --release --lib --no-default-features --features rt-paranoid --locked
+
+      # Same tests, but a sum that overflows stops them.
+      - name: Run tests with a debug build's checks
+        if: runner.os == 'Linux'
+        run: cargo test --profile checked --lib --no-default-features --features rt-paranoid --locked
+
+      - name: How fast (printed, not enforced)
+        shell: bash
+        run: |
+          cargo build --release --no-default-features --locked --bin secondbrass-render
+          target/release/secondbrass-render bench
+
+      - name: Build plugin bundles
+        shell: bash
+        run: cargo truce build ${{ matrix.formats }} --target-cpu baseline --verbose
+
+      - name: Give the bundles their version
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # The framework calls every Audio Unit 1.0.0. Hosts know what they
+          # have scanned by this number, and of two copies the system takes the
+          # higher: so it grows with ours, from there.
+          IFS=. read -r major minor patch <<< "$VERSION"
+          for b in component vst3 clap; do
+            plist="target/bundles/Second Brass.$b/Contents/Info.plist"
+            plutil -replace CFBundleVersion -string "$VERSION" "$plist"
+            plutil -replace CFBundleShortVersionString -string "$VERSION" "$plist"
+          done
+          plutil -replace AudioComponents.0.version -integer $(( (major + 1) * 65536 + minor * 256 + patch )) "target/bundles/Second Brass.component/Contents/Info.plist"
+          for b in component vst3 clap; do
+            codesign --force --sign - "target/bundles/Second Brass.$b"
+            codesign --verify --strict "target/bundles/Second Brass.$b"
+          done
+          plutil -p "target/bundles/Second Brass.component/Contents/Info.plist"
+
+      # What a host will do to it before anybody plays a note.
+      - name: Validate the VST3
+        shell: bash
+        env:
+          PLUGINVAL: https://github.com/Tracktion/pluginval/releases/download/v1.0.4
+        run: |
+          set -euo pipefail
+          mkdir -p tools-dl && cd tools-dl
+          how="--strictness-level 10 --validate-in-process --timeout-ms 300000 --validate"
+          case "$RUNNER_OS" in
+            Linux)
+              curl -fsSL -o pv.zip "$PLUGINVAL/pluginval_Linux.zip"
+              unzip -oq pv.zip
+              sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers
+              xvfb-run -a -s "-screen 0 1400x1000x24" ./pluginval $how "../target/bundles/Second Brass.vst3" ;;
+            macOS)
+              curl -fsSL -o pv.zip "$PLUGINVAL/pluginval_macOS.zip"
+              unzip -oq pv.zip
+              pluginval.app/Contents/MacOS/pluginval $how "$PWD/../target/bundles/Second Brass.vst3" ;;
+            Windows)
+              curl -fsSL -o pv.zip "$PLUGINVAL/pluginval_Windows.zip"
+              7z x -y pv.zip > /dev/null
+              ./pluginval.exe $how "$(cygpath -w "$PWD/../target/bundles/Second Brass.vst3")" ;;
+          esac
+
+      - name: Validate the CLAP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tools-dl/clap && cd tools-dl/clap
+          from=https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2
+          case "$RUNNER_OS" in
+            Linux) curl -fsSL "$from-ubuntu-18.04.tar.gz" | tar xz ;;
+            macOS) curl -fsSL "$from-macos-universal.tar.gz" | tar xz ;;
+            Windows) curl -fsSL -o cv.zip "$from-windows.zip"; 7z x -y cv.zip > /dev/null ;;
+          esac
+          "$(find . -name 'clap-validator*' -type f | head -1)" validate "../../target/bundles/Second Brass.clap"
+
+      - name: Validate the Audio Unit
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R "target/bundles/Second Brass.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -strict -v aumu ScBr JdSn
+
+      - name: Build standalone application
+        shell: bash
+        run: cargo build --release --locked --no-default-features --features standalone --bin secondbrass-standalone
+
+      - name: Stage release payload
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SLUG: ${{ matrix.slug }}
+          STANDALONE_BIN: ${{ matrix.standalone_bin }}
+        run: |
+          set -euo pipefail
+          stage="dist/SecondBrass-${SLUG}-v${VERSION}"
+          rm -rf dist
+          mkdir -p "$stage"
+
+          shopt -s nullglob
+          found=0
+          for bundle in "target/bundles/Second Brass.vst3" "target/bundles/Second Brass.clap" "target/bundles/Second Brass.component"; do
+            if [ -e "$bundle" ]; then
+              cp -R "$bundle" "$stage/"
+              found=1
+            fi
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No plugin bundles found in target/bundles:" >&2
+            ls -la target/bundles >&2 || true
+            exit 1
+          fi
+
+          cp "target/release/${STANDALONE_BIN}" "$stage/${STANDALONE_BIN}"
+          cp -R tunes "$stage/"
+
+          cp README.md LICENSE "$stage/"
+          mkdir -p "$stage/docs"
+          cp docs/*.md docs/*.png "$stage/docs/"
+          mkdir -p "$stage/assets"
+          cp assets/secondbrass-lettering-OFL.txt "$stage/assets/"
+          if [ "${RUNNER_OS}" = "macOS" ]; then
+            cp install.sh uninstall.sh "$stage/"
+            chmod +x "$stage/install.sh" "$stage/uninstall.sh"
+          fi
+
+          echo "stage=$stage" >> "$GITHUB_ENV"
+          echo "--- staged contents ---"
+          find "$stage" -maxdepth 1
+
+      - name: Archive (macOS)
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SLUG: ${{ matrix.slug }}
+        run: |
+          set -euo pipefail
+          # ditto preserves bundle structure, symlinks and extended attributes
+          ditto -c -k --sequesterRsrc --keepParent \
+            "dist/SecondBrass-${SLUG}-v${VERSION}" \
+            "dist/SecondBrass-${SLUG}-v${VERSION}.zip"
+
+      - name: Archive (Linux)
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SLUG: ${{ matrix.slug }}
+        run: |
+          set -euo pipefail
+          tar -czf "dist/SecondBrass-${SLUG}-v${VERSION}.tar.gz" \
+            -C dist "SecondBrass-${SLUG}-v${VERSION}"
+
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SLUG: ${{ matrix.slug }}
+        run: |
+          $name = "SecondBrass-$env:SLUG-v$env:VERSION"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SecondBrass-${{ matrix.slug }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -la artifacts
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          # The commit that was built, should the tag not exist yet.
+          target_commitish: ${{ github.sha }}
+          name: Second Brass v${{ needs.version.outputs.version }}
+          draft: false
+          make_latest: "true"
+          generate_release_notes: true
+          body: |
+            | System | File | Inside |
+            |---|---|---|
+            | macOS (Apple Silicon) | `SecondBrass-macOS-arm64-v${{ needs.version.outputs.version }}.zip` | Audio Unit, VST3, CLAP, standalone, `install.sh` |
+            | Windows (x86_64) | `SecondBrass-Windows-x86_64-v${{ needs.version.outputs.version }}.zip` | VST3, CLAP, standalone |
+            | Linux (x86_64) | `SecondBrass-Linux-x86_64-v${{ needs.version.outputs.version }}.tar.gz` | VST3, CLAP, standalone |
+
+            Where to put them, and how to play them: [the manual](https://github.com/${{ github.repository }}/blob/v${{ needs.version.outputs.version }}/docs/MANUAL.md#installing). The macOS files are signed ad hoc, not notarised.
+          files: |
+            artifacts/*.zip
+            artifacts/*.tar.gz
