@@ -80,6 +80,9 @@ const LAY: f32 = 6.0;
 /// What walls, pads and mouth leave of a wave there and back once nobody
 /// blows: the resonances of a saxophone are about 25 times as high as wide.
 const LEFT: f32 = 0.88;
+/// How hard a reed has to be blown to go on, against what shuts it: where a
+/// fall ends.
+const EASY: f32 = 0.42;
 /// How far a shake goes, cents: a jaw, not a finger.
 const WAG: f32 = 150.0;
 /// The ear corrects no further than this, cents.
@@ -144,6 +147,7 @@ struct Now {
     keep: f32,
     /// 0: a tongue is in the way of all of it.
     free: f32,
+    ebb: f32,
 }
 
 pub struct Sax {
@@ -285,7 +289,7 @@ impl Sax {
         let upper = if g.start { want } else { self.at.upper + (want - self.at.upper).clamp(-most, most) };
         // Low notes would rather be the octave when blown at, high ones the
         // octave below when not.
-        let hard = exp(ln).min(0.90);
+        let hard = EASY + (exp(ln).min(0.90) - EASY) * g.ebb;
         let blown = hard + upper * (hard.max(0.54) - hard);
         // The workbench is where the table comes from; it does without.
         let known = if self.steady.is_some() { 1.0 } else { tuning::aim_tenor(g.key, d) };
@@ -318,6 +322,7 @@ impl Sax {
             cut: r.cut * pow(u, r.cut_rise) * higher,
             keep: r.keep,
             free: super::player::open(g.tongue),
+            ebb: g.ebb * g.ebb.sqrt(),
         }
     }
 
@@ -396,6 +401,7 @@ impl Sax {
             n.keep += slope(a.keep, to.keep);
             n.shine += slope(a.shine, to.shine);
             n.free += slope(a.free, to.free);
+            n.ebb += slope(a.ebb, to.ebb);
             self.gate[0] += self.gentle * (n.free - self.gate[0]);
             self.gate[1] += self.gentle * (self.gate[0] - self.gate[1]);
             let gate = self.gate[1];
@@ -432,7 +438,7 @@ impl Sax {
             self.slow += ks * (self.flow - self.slow);
             seen[i] = self.slow;
             // What the holes do not send back they let out.
-            out[i] = ((forth - wave[i]) * n.shine + self.hiss * a.air * jet.abs() * 0.02) * gate;
+            out[i] = ((forth - wave[i]) * n.shine + self.hiss * a.air * jet.abs() * 0.02) * gate * n.ebb;
         }
         self.past.write(&wave);
         self.out.run(out);

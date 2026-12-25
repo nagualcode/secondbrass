@@ -246,7 +246,7 @@ Factory presets are `factory/<Category>/<Name>.preset`: a name, a comment, and a
 
 | Gate | What it guards |
 |---|---|
-| `src/tests.rs` | the plug-in as a host sees it: tuning at three sample rates, loud is bright, attacks, slurs, bends, shakes, pedals, channels, drums on time, panic, sleep, state, nonsense from controllers, the same result for every block size, nothing above the ceiling, no tick from anything one can turn, every preset |
+| `src/tests.rs` | the plug-in as a host sees it: tuning at three sample rates, loud is bright, attacks, slurs, bends, shakes, falls, pedals, channels, drums on time, panic, sleep, state, nonsense from controllers, the same result for every block size, nothing above the ceiling, no tick from anything one can turn, every preset |
 | `--features rt-paranoid` | no allocation in the audio thread, and a test that the checker would notice one |
 | `--profile checked` | the same tests with overflow checks and debug assertions |
 | tests in `dsp/*` | filters against what they were computed from, modes against theory, horns that fall silent when left alone, notes that follow one another without a tick |

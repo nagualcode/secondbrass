@@ -123,15 +123,17 @@ pub struct Manner {
     pub droop: f32,
     /// Lateness against the control.
     pub late: f32,
+    /// A reed stops at once when it is not blown enough; lips do not.
+    pub reed: bool,
     /// How little a held note keeps still: the breath, relative, and the
     /// pitch, cents. From recorded notes, see docs/ACOUSTICS.md, §9.
     pub tremble: [f32; 2],
 }
 
-pub const TRUMPETER: Manner = Manner { slur: [[0.018, 0.026], [0.060, 0.160]], scoop: 1.6, fall: 9.0, vibrato: 1.0, tuck: 0.0, leak: 0.30, droop: 0.0, late: 1.0, tremble: [0.0050, 0.9] };
-pub const TROMBONIST: Manner = Manner { slur: [[0.050, 0.095], [0.170, 0.420]], scoop: 3.2, fall: 8.0, vibrato: 0.9, tuck: 0.75, leak: 0.0, droop: 0.0, late: 1.0, tremble: [0.0065, 1.2] };
-pub const SAXOPHONIST: Manner = Manner { slur: [[0.012, 0.018], [0.050, 0.140]], scoop: 2.0, fall: 7.0, vibrato: 1.25, tuck: 0.0, leak: 0.0, droop: 0.0, late: 0.9, tremble: [0.0065, 0.0] };
-pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]], scoop: 1.8, fall: 9.0, vibrato: 0.35, tuck: 0.0, leak: 0.22, droop: 0.35, late: 0.45, tremble: [0.0150, 0.9] };
+pub const TRUMPETER: Manner = Manner { slur: [[0.018, 0.026], [0.060, 0.160]], scoop: 1.6, fall: 9.0, vibrato: 1.0, tuck: 0.0, leak: 0.30, droop: 0.0, late: 1.0, reed: false, tremble: [0.0050, 0.9] };
+pub const TROMBONIST: Manner = Manner { slur: [[0.050, 0.095], [0.170, 0.420]], scoop: 3.2, fall: 8.0, vibrato: 0.9, tuck: 0.75, leak: 0.0, droop: 0.0, late: 1.0, reed: false, tremble: [0.0065, 1.2] };
+pub const SAXOPHONIST: Manner = Manner { slur: [[0.012, 0.018], [0.050, 0.140]], scoop: 2.0, fall: 7.0, vibrato: 1.25, tuck: 0.0, leak: 0.0, droop: 0.0, late: 0.9, reed: true, tremble: [0.0065, 0.0] };
+pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]], scoop: 1.8, fall: 9.0, vibrato: 0.35, tuck: 0.0, leak: 0.22, droop: 0.35, late: 0.45, reed: false, tremble: [0.0150, 0.9] };
 
 /// What the mouth does during the next turn of the clock.
 #[derive(Clone, Copy, Debug, Default)]
@@ -151,6 +153,8 @@ pub struct Gesture {
     pub breath: f32,
     /// 0: the tongue is in the way.
     pub tongue: f32,
+    /// How much of it is let out, by somebody who has to go on blowing.
+    pub ebb: f32,
     /// How far up a shake has got: from half way on it is another note.
     pub shake: f32,
     pub growl: f32,
@@ -249,6 +253,7 @@ pub struct Player {
     /// slur did: the time a fall takes, the time a scoop takes, and how much
     /// of the breath a slide hides.
     falls: f32,
+    ebb: f32,
     settles: f32,
     tuck: f32,
     bent: f32,
@@ -309,6 +314,7 @@ impl Player {
             habit,
             fallen: 0.0,
             falls: 0.0,
+            ebb: 1.0,
             settles: 0.05,
             tuck: 0.0,
             bent: 0.0,
@@ -484,19 +490,22 @@ impl Player {
             self.now = Gesture { key: self.key, to: self.key, way: 1.0, ..Gesture::default() };
             return self.now;
         }
-        // Breath and tongue.
+        // Breath and tongue. A reed is blown to the end of a fall, and what
+        // ebbs is the sound.
+        let dropping = self.state == State::Leaving && self.drop > 0.0;
         let (want, time) = match self.state {
             State::Ready(_) => (1.0, 0.004),
             State::Blowing => (1.0, 0.0022 + 0.030 * (1.0 - style.attack).powi(2)),
-            _ if self.drop > 0.0 => (0.0, 0.10 + 0.25 * self.falls),
+            _ if dropping => (f32::from(self.manner.reed), 0.10 + 0.25 * self.falls),
             _ => (0.0, 0.016),
         };
         self.breath += (1.0 - exp(-dt / time)) * (want - self.breath);
+        self.ebb = if dropping && self.manner.reed { self.ebb * exp(-dt / time) } else { (self.ebb + dt / 0.010).min(1.0) };
         let (open, quick) = match self.state {
             State::Ready(_) => (0.0, 0.0018),
             State::Blowing => (1.0, 0.0012 + 0.012 * (1.0 - style.attack).powi(2)),
             // A short note is stopped, a fall is not.
-            _ => (if self.drop > 0.0 { 1.0 } else { 0.25 }, 0.012),
+            _ => (if dropping { 1.0 } else { 0.25 }, 0.012),
         };
         self.tongue += (1.0 - exp(-dt / quick)) * (open - self.tongue);
         // The way from the last note.
@@ -520,12 +529,12 @@ impl Player {
         key -= scoop;
         if self.state == State::Leaving {
             self.gone += dt;
-            if self.drop > 0.0 {
+            if dropping {
                 let u = self.gone / (0.16 + 0.30 * self.falls);
                 self.fallen = self.drop * u * u / (0.35 + 0.65 * u);
                 key -= self.fallen;
             }
-            if self.breath < 0.02 {
+            if self.breath.min(self.ebb) < 0.02 {
                 self.state = State::Silent;
             }
         }
@@ -580,6 +589,7 @@ impl Player {
             strength,
             breath: self.breath * (1.0 + self.accent) * gate * (1.0 + self.manner.tremble[0] * puff),
             tongue: self.tongue * tuck,
+            ebb: self.ebb,
             shake: self.thrown,
             growl,
             voice: self.voice,

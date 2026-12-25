@@ -160,7 +160,7 @@ pub struct SecondBrassParams {
     #[param(name = "Snare Tune", short_name = "Sn Tune", group = "Drums", range = "linear(-7, 7)", default = 0.0, format = "fmt_tune")]
     pub snare_tune: FloatParam,
     /// From loose to choked.
-    #[param(name = "Wires", group = "Drums", range = "linear(0, 1)", default = 0.45, unit = "%")]
+    #[param(name = "Wires", group = "Drums", range = "linear(0, 1)", default = 0.45, format = "fmt_wires")]
     pub wires: FloatParam,
     /// How long the cymbal is let ring, 100 % as built.
     #[param(name = "Cymbal Ring", short_name = "Ring", group = "Drums", range = "linear(0.05, 2)", default = 1.0, unit = "%")]
@@ -220,6 +220,9 @@ impl SecondBrassParams {
             v if v < 0.8 => "Aside".into(),
             _ => "Away".into(),
         }
+    }
+    pub fn fmt_wires(&self, v: f64) -> String {
+        if v <= 0.0 { "Off".into() } else { format!("{:.0}%", (100.0 * v).max(1.0)) }
     }
     pub fn fmt_pan(&self, v: f64) -> String {
         match (100.0 * v).round() as i32 {

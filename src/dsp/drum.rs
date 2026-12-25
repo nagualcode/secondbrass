@@ -267,7 +267,7 @@ impl Drum {
             // Where they lie across the head is not the screw's business.
             let mut r = self.lie.clone();
             if let Some(s) = self.snare.as_deref_mut() {
-                s.tighten(Snare::new(self.d, self.fs, f64::from(set.wires), &mut r));
+                s.tighten(Snare::new(self.d, self.fs, f64::from(set.wires), &mut r), &self.blocks[0]);
             }
         }
         if let Some(s) = self.snare.as_deref_mut() {

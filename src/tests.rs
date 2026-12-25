@@ -329,6 +329,28 @@ fn a_shake_goes_up_and_comes_back() {
     }
 }
 
+/// Whoever falls off a note goes on blowing, reeds too: a third of a second
+/// later it can still be heard, several semitones further down.
+#[test]
+fn a_fall_is_blown_to_the_end() {
+    let fs = 48_000.0;
+    for (role, keys) in [(2.0, [62u8, 70, 77]), (3.0, [50, 58, 65]), (4.0, [50, 58, 68]), (5.0, [34, 41, 48])] {
+        for key in keys {
+            let mut e = engine(fs, &plain(&[("role", role), ("voicing", 1.0), ("octaves", 0.0), ("fall", 1.0)]));
+            e.note_on(key, 0.7, 0);
+            let held = rms(&render(&mut e, 0.5)[12_000..]);
+            e.note_off(key, 0);
+            render(&mut e, 0.28);
+            let x = render(&mut e, 0.12);
+            let mut t = track(&x, fs, f64::from(key));
+            t.sort_by(f64::total_cmp);
+            let there = t[t.len() / 2];
+            assert!((-6.2..-2.5).contains(&there), "role {role} key {key}: {there:.1} semitones after a third of a second, {t:.1?}");
+            assert!(rms(&x) > 0.05 * held, "role {role} key {key}: {held} -> {}", rms(&x));
+        }
+    }
+}
+
 /// A bent note is the note that it is bent to, also where that has a
 /// resonance of its own; and it does not blare on the way.
 #[test]
@@ -665,48 +687,74 @@ fn a_silent_band_sleeps_and_wakes_on_a_key() {
     assert!(top > 0.01, "no sound after waking: {top}");
 }
 
-/// A screw, a pillow or a wire that is moved while the drum rings: nothing
-/// flies off, and nothing more than a fiftieth of the stroke is heard of it.
+/// Wires at 0 are off: a tenth of a second after the stroke there is next to
+/// nothing left of the treble. At 1 % they are on, if only just.
+#[test]
+fn wires_can_be_thrown_off() {
+    use crate::dsp::brass::tests::Treble;
+    let rest = |wires: f64| {
+        let mut e = engine(48_000.0, &plain(&[("wires", wires)]));
+        e.strike(crate::dsp::kit::Stroke::Snare, 0.8);
+        let mut treble = Treble::default();
+        let x: Vec<f32> = render(&mut e, 0.2).into_iter().map(|x| treble.of(x)).collect();
+        db(rms(&x[4_800..]))
+    };
+    let (off, loose, on) = (rest(0.0), rest(0.01), rest(0.45));
+    assert!(off < loose - 20.0 && off < on - 30.0, "{off:.0} dB off, {loose:.0} loose, {on:.0} on");
+}
+
+/// A screw, a pillow or a lever that is moved while the drum rings: nothing
+/// flies off, and above five kilohertz it is hardly more than there would
+/// have been with the one setting or the other.
 #[test]
 fn a_drum_can_be_tuned_while_it_rings() {
     use crate::dsp::brass::tests::Treble;
     use crate::dsp::kit::Stroke;
     type Turn = (fn(&mut Settings, f32), f32, f32);
-    let turns: [Turn; 7] = [
+    let turns: [Turn; 8] = [
         (|s, v| s.tone.bass = v, -7.0, 7.0),
         (|s, v| s.tone.bass = v, 0.0, 0.5),
         (|s, v| s.tone.snare = v, 0.0, 0.5),
         (|s, v| s.tone.muffle = v, 0.0, 1.0),
         (|s, v| s.tone.wires = v, 0.0, 1.0),
+        (|s, v| s.tone.wires = v, 0.0, 0.45),
         (|s, v| s.tone.wires = v, 0.45, 0.50),
         (|s, v| s.tone.ring = v, 0.3, 2.0),
     ];
+    // The treble, millisecond by millisecond, and the loudest of it all.
+    let listen = |turn: fn(&mut Settings, f32), stroke: Stroke, from: f32, to: f32, when: usize| {
+        let mut s = plain(&[]);
+        turn(&mut s, from);
+        let mut e = engine(48_000.0, &s);
+        e.strike(stroke, 0.8);
+        let (mut treble, mut top) = (Treble::default(), 0.0f32);
+        let t: [f32; 200] = std::array::from_fn(|ms| {
+            if ms == when {
+                turn(&mut s, to);
+                e.set(&s);
+            }
+            let x = render(&mut e, 0.001);
+            top = top.max(peak(&x));
+            x.into_iter().fold(0.0f32, |m, x| m.max(treble.of(x)))
+        });
+        (t, top)
+    };
+    let most = |t: &[f32]| t.iter().fold(0.0f32, |m, x| m.max(*x));
     for (n, (turn, a, b)) in turns.into_iter().enumerate() {
-        for (from, to) in [(a, b), (b, a)] {
+        for stroke in [Stroke::Bass, Stroke::Snare, Stroke::Ting] {
+            let still = [a, b].map(|v| listen(turn, stroke, v, v, 0));
             // Wires part from the head and meet it again when they please: one
             // moment is no evidence.
-            for (stroke, when) in [Stroke::Bass, Stroke::Snare, Stroke::Ting].into_iter().flat_map(|s| [20, 27, 35, 48, 61, 77, 100, 131].map(|w| (s, w))) {
-                let mut s = plain(&[]);
-                turn(&mut s, from);
-                let mut e = engine(48_000.0, &s);
-                e.strike(stroke, 0.8);
-                let (mut treble, mut before, mut seam, mut top) = (Treble::default(), 0.0f32, 0.0f32, 0.0f32);
-                for ms in 0..200 {
-                    if ms == when {
-                        turn(&mut s, to);
-                        e.set(&s);
-                    }
-                    for x in render(&mut e, 0.001) {
-                        let t = treble.of(x);
-                        if ms < when {
-                            top = top.max(x.abs());
-                            before = if ms + 35 < when { 0.0 } else { before.max(t) };
-                        } else if ms < when + 60 {
-                            seam = seam.max(t);
-                        }
-                    }
+            for when in [20, 27, 35, 48, 61, 77, 100, 131] {
+                for (from, to) in [(a, b), (b, a)] {
+                    let (t, _) = listen(turn, stroke, from, to, when);
+                    // Without wires the head rings on: put on late, they have
+                    // as much to do as they would have had at first.
+                    let since = if matches!(n, 4 | 5) && from == 0.0 { 5 } else { when - 15 };
+                    let least = still.iter().map(|(t, top)| most(&t[since..when + 60]).max(0.007 * top)).fold(0.0, f32::max);
+                    let seam = most(&t[when..when + 60]);
+                    assert!(seam < 3.0 * least, "{n}, {stroke:?} after {when} ms, {from} to {to}: {least} -> {seam}");
                 }
-                assert!(seam < (3.0 * before).max(0.02 * top), "{n}, {stroke:?} after {when} ms, {from} to {to}: {before} -> {seam}, the stroke {top}");
             }
         }
     }

@@ -21,6 +21,10 @@ pub const WIRES: usize = LANES;
 const FEEL: usize = WIDE;
 const FAR: usize = 2;
 
+/// Where wires hang that have been thrown off, m: further from the head than
+/// it ever goes.
+const OFF: f32 = 0.003;
+
 /// What every wire pushed, sample by sample.
 pub type Forces = [[f32; WIRES]; RUN];
 
@@ -60,7 +64,7 @@ pub struct Snare {
 }
 
 impl Snare {
-    /// `tight`: 0 rattling loose, 1 choked.
+    /// `tight`: 0 thrown off; from there on rattling loose, to 1, choked.
     pub fn new(d: &Design, fs: f64, tight: f64, rng: &mut Rng) -> Self {
         let dt2 = 1.0 / (fs * fs);
         let mut under = [[0.0f32; FEEL]; WIRES];
@@ -109,6 +113,9 @@ impl Snare {
             s.loss[w] = (2.0 * 10.0 / fs) as f32;
             // Pressed against the head by this much stretch.
             s.rest[w] = -(0.000_001 + 0.000_06 * tight.powi(4)) as f32 * vary(rng, 0.25).max(0.4) as f32;
+            if tight <= 0.0 {
+                s.rest[w] = OFF;
+            }
             // The wires answer all at once, each as if it were alone: taking
             // in what the others do to the head under this one keeps eight of
             // them from pushing it further than any of them meant.
@@ -125,6 +132,7 @@ impl Snare {
                 s.press[w][e] = -under[w][e] * dt2 as f32;
             }
         }
+        s.settle();
         s
     }
 
@@ -136,13 +144,24 @@ impl Snare {
     }
 
     /// The same wires on another screw. They are where they were: put back
-    /// to rest under a head that is not, they would be flung off it.
-    pub fn tighten(&mut self, to: Self) {
-        *self = Self { y: self.y, v: self.v, ..to };
+    /// to rest under a head that is not, they would be flung off it. When the
+    /// lever puts them on, they are laid where the head is; `b` has the
+    /// voices that say where.
+    pub fn tighten(&mut self, to: Self, b: &Block) {
+        let was = std::mem::replace(self, to);
+        match (was.rest[0] < OFF, self.rest[0] < OFF) {
+            (true, true) => (self.y, self.v) = (was.y, was.v),
+            (false, true) => {
+                for (y, across) in self.y.iter_mut().zip(&self.across) {
+                    *y = across.iter().zip(&b.q).map(|(a, q)| a * q).sum::<f32>().max(0.0);
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn settle(&mut self) {
-        self.y = [0.0; WIRES];
+        self.y = self.rest.map(|r| r.max(0.0));
         self.v = [0.0; WIRES];
     }
 }

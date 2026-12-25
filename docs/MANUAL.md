@@ -151,7 +151,7 @@ What has gone pale does nothing just now. The window takes any size; small ones 
 | Bass | a hoop | Tuning of the bass drum, in semitones. |
 | Muffle | a drum with something in it | Something in it. |
 | Snare | a small drum | Tuning of the snare. |
-| Wires | wires | From off to tight. |
+| Wires | wires | At 0 they are thrown off, and it is a small drum. From there, loose to tight. |
 | Cymbal | rings | How long it rings. |
 
 **Place**

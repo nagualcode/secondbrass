@@ -246,6 +246,9 @@ is no recording of one by itself that we know of. So was how long it rings: with
 times the first guess, and 4 dB less of it, the whole band moves more like the
 recorded ones ([§11](#11-checks)).
 
+Wires at 0 hang 3 mm below the head, which never gets there: a small drum, with 30 dB
+less treble a tenth of a second after the stroke [MEASURED].
+
 The recorded bass drums at hand belong to orchestras. What was used instead are bare
 strokes in the recorded concerts, before the sousaphone comes in: pitches between
 50 and 95 Hz, 10 dB down after 50 to 150 ms, 20 after 100 to 380. The model with its
@@ -289,8 +292,9 @@ together [ART].
   a fourth low down and a whole tone high up. Where it would be a fifth or more, the
   horn itself is shaken, by a semitone; a tenor has a jaw, for one and a half.
 - **Bends.** A bent note is the note that it is bent to, tube, lips and all, and where
-  that has a resonance of its own the lips take the step. Falls go down the ladder
-  without being asked.
+  that has a resonance of its own the lips take the step.
+- **Falls** go down the ladder without being asked. Lips can be blown ever less and still
+  sound; a reed stops, so the tenor goes on blowing and it is what comes out that ebbs.
 - **Knobs, wheels and pedals** come in steps and leaps, and people do not: they follow
   in two goes of 7 ms. What only matters when a note begins or ends is left alone in
   between.
@@ -516,6 +520,9 @@ All have run out.
   resonance in between is a place to stay, and one slur in nine stayed.
 - **A shake as a pull on the lips.** They went up and stayed: a resonance that sounds
   does not need them to be tuned to it. What was called a shake was the wrong note.
+- **A tenor that falls off by blowing less.** The reed stopped three semitones down, in
+  the upper register after one. And wires that were merely loose at 0, in a preset that
+  said they were off.
 - **A bend as more or less of the same tube,** also where there was no tube left to take
   away. A trumpet bent from E4 to F♯4 blared for a fifth of a second, 29 dB above its own
   treble.
