@@ -77,12 +77,15 @@ pub struct Manner {
     pub droop: f32,
     /// Lateness against the control.
     pub late: f32,
+    /// How little a held note keeps still: the breath, relative, and the
+    /// pitch, cents. From recorded notes, see docs/ACOUSTICS.md, §9.
+    pub tremble: [f32; 2],
 }
 
-pub const TRUMPETER: Manner = Manner { slur: [[0.018, 0.026], [0.060, 0.160]], scoop: 1.6, fall: 9.0, vibrato: 1.0, tuck: 0.0, leak: 0.30, droop: 0.0, late: 1.0 };
-pub const TROMBONIST: Manner = Manner { slur: [[0.050, 0.095], [0.170, 0.420]], scoop: 3.2, fall: 8.0, vibrato: 0.9, tuck: 0.75, leak: 0.0, droop: 0.0, late: 1.0 };
-pub const SAXOPHONIST: Manner = Manner { slur: [[0.012, 0.018], [0.050, 0.140]], scoop: 2.0, fall: 7.0, vibrato: 1.25, tuck: 0.0, leak: 0.0, droop: 0.0, late: 0.9 };
-pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]], scoop: 1.8, fall: 9.0, vibrato: 0.35, tuck: 0.0, leak: 0.22, droop: 0.35, late: 0.45 };
+pub const TRUMPETER: Manner = Manner { slur: [[0.018, 0.026], [0.060, 0.160]], scoop: 1.6, fall: 9.0, vibrato: 1.0, tuck: 0.0, leak: 0.30, droop: 0.0, late: 1.0, tremble: [0.0050, 0.9] };
+pub const TROMBONIST: Manner = Manner { slur: [[0.050, 0.095], [0.170, 0.420]], scoop: 3.2, fall: 8.0, vibrato: 0.9, tuck: 0.75, leak: 0.0, droop: 0.0, late: 1.0, tremble: [0.0065, 1.2] };
+pub const SAXOPHONIST: Manner = Manner { slur: [[0.012, 0.018], [0.050, 0.140]], scoop: 2.0, fall: 7.0, vibrato: 1.25, tuck: 0.0, leak: 0.0, droop: 0.0, late: 0.9, tremble: [0.0065, 0.0] };
+pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]], scoop: 1.8, fall: 9.0, vibrato: 0.35, tuck: 0.0, leak: 0.22, droop: 0.35, late: 0.45, tremble: [0.0150, 0.9] };
 
 /// What the mouth does during the next turn of the clock.
 #[derive(Clone, Copy, Debug, Default)]
@@ -114,6 +117,23 @@ pub struct Gesture {
     /// Seconds since the note began.
     pub since: f32,
     pub sounding: bool,
+}
+
+/// A breath that is not quite steady, lips that are not quite still: much the
+/// same in every octave from two to forty times a second.
+#[derive(Clone, Copy, Default, Debug)]
+struct Tremor([f32; 3]);
+
+/// How long each part of it remembers, s.
+const TREMOR: [f32; 3] = [0.064, 0.016, 0.004];
+
+impl Tremor {
+    fn run(&mut self, rng: &mut Rng, by: &[[f32; 2]; 3]) -> f32 {
+        for (x, [k, s]) in self.0.iter_mut().zip(by) {
+            *x += k * (s * rng.bipolar() - *x);
+        }
+        self.0.iter().sum()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -167,6 +187,8 @@ pub struct Player {
     drift: [f32; 2],
     /// How far a mind jumps in one turn of the clock.
     restless: f32,
+    tremor: [Tremor; 2],
+    trembles: [[f32; 2]; 3],
     /// Stronger or weaker than asked, steps.
     mood: f32,
     vib: f32,
@@ -216,6 +238,11 @@ impl Player {
             seat,
             drift: [0.0; 2],
             restless: (2.0 * 0.35 / dt).sqrt(),
+            tremor: [Tremor::default(); 2],
+            trembles: TREMOR.map(|t| {
+                let k = dt / t;
+                [k, (3.0 * (2.0 - k) / k).sqrt()]
+            }),
             mood: 0.0,
             vib: 0.0,
             pace: 1.0,
@@ -437,6 +464,11 @@ impl Player {
         self.drift[1] += k * (self.drift[0] - self.drift[1]);
         let loose = 0.25 + 0.75 * style.loose;
         let mut cents = style.pitch + self.miss + loose * (self.seat + 6.0 * self.drift[1]) + 100.0 * live.bend;
+        // As still as in a laboratory with Loose where it is at first; a
+        // machine with none of it.
+        let still = (style.loose / 0.35).min(0.45 + 0.55 * style.loose / 0.35);
+        let [puff, lips] = self.tremor.each_mut().map(|t| still * t.run(&mut self.rng, &self.trembles));
+        cents += self.manner.tremble[1] * lips;
         // Vibrato: once the note is there. The wheel asks for more.
         let deep = style.vibrato * self.manner.vibrato + 34.0 * (live.wheel * 2.0).min(1.0) * self.manner.vibrato.max(0.5);
         let grown = ((self.since - 0.22) / 0.35).clamp(0.0, 1.0);
@@ -469,7 +501,7 @@ impl Player {
             way: self.way,
             cents,
             strength,
-            breath: self.breath * (1.0 + self.accent) * gate,
+            breath: self.breath * (1.0 + self.accent) * gate * (1.0 + self.manner.tremble[0] * puff),
             tongue: self.tongue * tuck,
             shake,
             growl,

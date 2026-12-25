@@ -78,7 +78,7 @@ impl Default for Settings {
 /// How the band's sections stand against each other when every fader is in
 /// the middle: set so that a tune comes out with the spectrum of the
 /// recorded concerts (docs/ACOUSTICS.md, §10).
-const BALANCE: [f32; SECTIONS] = [0.50, 0.64, 1.10, 1.90, 0.48, 1.6, 0.8];
+const BALANCE: [f32; SECTIONS] = [0.50, 0.64, 1.10, 1.90, 0.48, 1.6, 0.5];
 
 /// Nothing on the panel jumps: this much of the way in every turn.
 const WALK: f32 = 0.02;

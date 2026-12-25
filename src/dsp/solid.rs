@@ -78,7 +78,7 @@ fn cymbal(rng: &mut Rng) -> Vec<Ring> {
             let z = side as f64;
             v.push(Ring {
                 f: f * (1.0 + split * (z - 0.5)),
-                t60: 2.7 / (1.0 + (f / 6500.0).powf(1.25)),
+                t60: 4.3 / (1.0 + (f / 6500.0).powf(1.25)),
                 amp: 2.4 / s.sqrt(),
                 m,
                 k: 1.45 * q,
