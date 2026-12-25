@@ -47,17 +47,53 @@ pub fn power<L: Lanes>(x: f32, p: f32) -> f32 {
 
 #[inline(always)]
 fn power_by<const FMA: bool>(x: f32, p: f32) -> f32 {
+    exp2_by::<FMA>(p * log2_by::<FMA>(x))
+}
+
+#[inline(always)]
+fn log2_by<const FMA: bool>(x: f32) -> f32 {
     // x = 2^e · m with m around 1; the logarithm of m as an odd series.
     let bits = x.to_bits();
     let e = (bits.wrapping_sub(FRAC_1_SQRT_2.to_bits()) as i32) >> 23;
     let m = f32::from_bits(bits.wrapping_sub((e << 23) as u32));
     let s = (m - 1.0) / (m + 1.0);
     let log = s * poly!(FMA, s * s; 0.222_222_22, 0.285_714_3, 0.4, 0.666_666_7, 2.0);
-    let y = (p * (e as f32 + log * (1.0 / LN_2))).clamp(-120.0, 120.0);
-    let whole = y.floor();
-    let f = y - whole;
+    e as f32 + log * (1.0 / LN_2)
+}
+
+#[inline(always)]
+fn exp2_by<const FMA: bool>(y: f32) -> f32 {
+    let y = y.clamp(-120.0, 120.0);
+    // Down to the whole number below.
+    let whole = (y + 128.0) as i32 - 128;
+    let f = y - whole as f32;
     let up = poly!(FMA, f; 0.000_216_906_2, 0.001_244_309_2, 0.009_678_47, 0.055_483_527, 0.240_229_8, LN_2, 1.0);
-    up * f32::from_bits(((whole as i32 + 127) << 23) as u32)
+    up * f32::from_bits(((whole + 127) << 23) as u32)
+}
+
+// What a player works out three thousand times a second: `x` positive and
+// ordinary where a logarithm is taken of it.
+
+#[inline]
+pub fn log2(x: f32) -> f32 {
+    log2_by::<false>(x)
+}
+#[inline]
+pub fn ln(x: f32) -> f32 {
+    LN_2 * log2(x)
+}
+#[inline]
+pub fn exp2(x: f32) -> f32 {
+    exp2_by::<false>(x)
+}
+#[inline]
+pub fn exp(x: f32) -> f32 {
+    exp2(x * std::f32::consts::LOG2_E)
+}
+/// `x^p` for any `x` from 0 up.
+#[inline]
+pub fn pow(x: f32, p: f32) -> f32 {
+    if x > 1e-30 { exp2(p * log2(x)) } else { 0.0 }
 }
 
 #[cfg(test)]
@@ -83,5 +119,18 @@ mod tests {
                 assert!((got - 1.0).abs() < 3e-6, "{x}^{p} is off by {:.1e}", got - 1.0);
             }
         }
+    }
+
+    #[test]
+    fn logarithms_and_powers_of_everyday_numbers() {
+        for i in 0..40_000 {
+            let x = 0.001 * 1.000_4f32.powi(i % 36_000);
+            let y = -20.0 + 0.001 * i as f32;
+            assert!((log2(x) - x.log2()).abs() < 3e-6 * x.log2().abs().max(1.0), "log2 {x}");
+            assert!((exp2(y) / y.exp2() - 1.0).abs() < 1.5e-6, "exp2 {y}: {} {}", exp2(y), y.exp2());
+            assert!((pow(x, 1.15) / x.powf(1.15) - 1.0).abs() < 8e-6, "pow {x}");
+        }
+        assert_eq!(pow(0.0, 0.8), 0.0);
+        assert_eq!(exp(0.0), 1.0);
     }
 }

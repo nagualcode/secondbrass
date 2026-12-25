@@ -4,6 +4,7 @@
 use super::horn::{Attack, Breath, Buzz, FINE, LANES, Pack};
 use super::mouth::{Horn, Mouth, hz};
 use super::player::{Gesture, Live, Manner, Player, SOUSAPHONIST, Style, TROMBONIST, TRUMPETER};
+use super::quick::{exp, exp2};
 
 /// The part of playing that needs an ear: which resonance one is on, how
 /// far out the slide is, whether that was the note.
@@ -74,18 +75,18 @@ impl Lip {
         if g.way >= 1.0 && self.hush <= 0.0 {
             self.n = m.follow(self.n, f0, d);
         }
-        let f = f0 * 2f32.powf(g.cents / 1200.0);
+        let f = f0 * exp2(g.cents / 1200.0);
         // A fall lets the lips go and the tube only half follow: down the
         // stairs, not down the banister.
         let mut b = m.breath(f, d);
         let start = (g.start || step).then(|| m.attack(f, &b, if step { SHARE } else { 0.18 + 0.70 * s.attack }));
-        self.pause = if step { 1.0 } else { self.pause * (-dt / 0.006).exp() };
+        self.pause = if step { 1.0 } else { self.pause * exp(-dt / 0.006) };
         b.pressure *= g.breath * (1.0 - self.pause);
         b.width *= g.tongue * (1.0 - self.pause);
         b.open = if self.hush > 0.0 { self.hush / HUSH } else { (4.0 * g.tongue).min(1.0) * (1.0 - self.pause) };
         let up = f32::from(self.n + 1) / f32::from(self.n);
         b.lips *= self.grip * (1.0 + g.shake * (up * 1.03 - 1.0));
-        let want = m.tube(self.n, f * 2f32.powf(self.ear / 1200.0), d);
+        let want = m.tube(self.n, f * exp2(self.ear / 1200.0), d);
         // An arm moves at a few metres a second, a valve at once.
         let most = if m.horn == Horn::Trombone { 9.0 } else { 40.0 } * dt;
         // Between two notes the tongue hides it, and there is time.

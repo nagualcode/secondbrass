@@ -116,8 +116,8 @@ jobs:
         run: |
           cargo build --release --no-default-features --locked --bin secondbrass-render
           target/release/secondbrass-render bench | tee speed.txt
-          text="$(cat speed.txt)"
-          echo "::notice title=Speed on ${{ matrix.name }}::${text//$'\n'/'%0A'}"
+          text="$(cat speed.txt)"; nl='%0A'
+          echo "::notice title=Speed on ${{ matrix.name }}::${text//$'\n'/$nl}"
 
       - name: Build plugin bundles
         shell: bash
@@ -288,7 +288,8 @@ jobs:
         run: |
           [ -f "$RUNNER_TEMP/log.txt" ] || exit 0
           text="$(tail -c 5000 "$RUNNER_TEMP/log.txt")"
-          text="${text//'%'/'%25'}"; text="${text//$'\r'/}"; text="${text//$'\n'/'%0A'}"
+          percent='%25'; nl='%0A'
+          text="${text//%/$percent}"; text="${text//$'\r'/}"; text="${text//$'\n'/$nl}"
           echo "::error title=${{ matrix.name }}::$text"
 
   release:

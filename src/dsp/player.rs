@@ -3,6 +3,7 @@
 //! the throat. Nothing here makes a sound; [`Gesture`] says what the mouth
 //! is about to do, once per turn of the clock.
 
+use super::quick::{exp, pow};
 use super::rng::Rng;
 use std::f32::consts::TAU;
 
@@ -158,6 +159,8 @@ pub struct Player {
     miss: f32,
     seat: f32,
     drift: [f32; 2],
+    /// How far a mind jumps in one turn of the clock.
+    restless: f32,
     /// Stronger or weaker than asked, steps.
     mood: f32,
     vib: f32,
@@ -203,6 +206,7 @@ impl Player {
             miss: 0.0,
             seat,
             drift: [0.0; 2],
+            restless: (2.0 * 0.35 / dt).sqrt(),
             mood: 0.0,
             vib: 0.0,
             pace: 1.0,
@@ -352,14 +356,14 @@ impl Player {
             _ if self.drop > 0.0 => (0.0, 0.10 + 0.25 * style.fall),
             _ => (0.0, 0.016),
         };
-        self.breath += (1.0 - (-dt / time).exp()) * (want - self.breath);
+        self.breath += (1.0 - exp(-dt / time)) * (want - self.breath);
         let (open, quick) = match self.state {
             State::Ready(_) => (0.0, 0.0018),
             State::Blowing => (1.0, 0.0012 + 0.012 * (1.0 - style.attack).powi(2)),
             // A short note is stopped, a fall is not.
             _ => (if self.drop > 0.0 { 1.0 } else { 0.25 }, 0.012),
         };
-        self.tongue += (1.0 - (-dt / quick).exp()) * (open - self.tongue);
+        self.tongue += (1.0 - exp(-dt / quick)) * (open - self.tongue);
         // The way from the last note.
         let mut leak = 0.0;
         let mut tuck = 1.0;
@@ -370,9 +374,9 @@ impl Player {
             tuck = 1.0 - self.manner.tuck * (1.0 - style.slide).powi(2) * mid * mid;
         }
         self.since += dt;
-        self.accent *= (-dt / 0.055).exp();
+        self.accent *= exp(-dt / 0.055);
         let mut key = self.pitch();
-        let scoop = self.scoop * (-self.since / (0.045 + 0.05 * style.scoop)).exp();
+        let scoop = self.scoop * exp(-self.since / (0.045 + 0.05 * style.scoop));
         key -= scoop;
         if self.state == State::Leaving {
             self.gone += dt;
@@ -386,9 +390,9 @@ impl Player {
             }
         }
         // The ear settles the note; the mind wanders.
-        self.miss *= (-dt / 0.085).exp();
+        self.miss *= exp(-dt / 0.085);
         let k = dt / 0.35;
-        self.drift[0] += k * (self.rng.gauss() * (2.0 / k).sqrt() * 1.0 - self.drift[0]);
+        self.drift[0] += k * (self.rng.gauss() * self.restless - self.drift[0]);
         self.drift[1] += k * (self.drift[0] - self.drift[1]);
         let loose = 0.25 + 0.75 * style.loose;
         let mut cents = style.pitch + self.miss + loose * (self.seat + 6.0 * self.drift[1]) + 100.0 * live.bend;
@@ -402,7 +406,7 @@ impl Player {
         // above and back.
         let shaking = ((live.wheel - 0.55) / 0.2).clamp(0.0, 1.0);
         self.shake = (self.shake + dt * (6.3 * self.pace)).fract();
-        let shake = shaking * (0.5 - 0.5 * (TAU * self.shake).cos()).powf(0.7);
+        let shake = if shaking > 0.0 { shaking * pow(0.5 - 0.5 * (TAU * self.shake).cos(), 0.7) } else { 0.0 };
         // A voice below the note, never quite in tune with it.
         let growl = (style.growl + live.press).min(1.0);
         let sung = super::mouth::hz(key) * 0.5;
@@ -410,12 +414,12 @@ impl Player {
         self.voice += dt * 8.0 * (sung.clamp(62.0, 240.0) * (1.0 + 0.02 * self.drift[0]) - self.voice);
         // Strength: what the key says, what the breath says, how the note
         // goes on.
-        let hit = 1.0 - 0.75 * style.swell * (1.0 - (-self.since / 0.07).exp()) * (1.0 - ((self.since - 0.15) / 1.3).clamp(0.0, 1.0));
-        let droop = 1.0 - self.manner.droop * (1.0 - (-self.since / 0.30).exp());
+        let hit = 1.0 - 0.75 * style.swell * (1.0 - exp(-self.since / 0.07)) * (1.0 - ((self.since - 0.15) / 1.3).clamp(0.0, 1.0));
+        let droop = 1.0 - self.manner.droop * (1.0 - exp(-self.since / 0.30));
         let level = strength_of(self.vel) + style.blow + self.mood * (0.5 + style.loose) + 0.05 * self.drift[1] + 0.35 * style.swell * ((self.since - 0.9) / 0.8).clamp(0.0, 1.0);
         let strength = (level + 0.8) * hit * droop - 0.8 + 0.04 * grown * wave * (deep / 20.0).min(2.0);
         let bellows = live.breath.clamp(0.0, 1.0);
-        let strength = (strength + 1.0) * bellows.powf(0.8) - 1.0;
+        let strength = if bellows < 1.0 { (strength + 1.0) * pow(bellows, 0.8) - 1.0 } else { strength };
         let gate = (bellows * 12.0).min(1.0);
         self.now = Gesture {
             key,
@@ -441,7 +445,7 @@ impl Player {
 
 /// From a key's velocity (0 … 1) to a strength: the street starts at mf.
 pub fn strength_of(vel: f32) -> f32 {
-    -0.2 + 2.7 * vel.clamp(0.0, 1.0).powf(1.15)
+    -0.2 + 2.7 * pow(vel.clamp(0.0, 1.0), 1.15)
 }
 
 #[cfg(test)]

@@ -296,12 +296,29 @@ fn bench() {
     let one: Score = events(&format!("0:70:{secs}:0.8"));
     let mut tutti = events(&tutti);
     tutti.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let least = |v: &Values, s: &Score, fs: f64| (0..5).map(|_| play(v, s, fs, secs, 128).1).fold(f64::MAX, f64::min);
     for (name, v, s) in [("everybody", &full, &tutti), ("two, two and one", &v, &tutti), ("one note, held", &v, &one), ("silence", &v, &Score::new())] {
         for fs in [48_000.0, 96_000.0] {
-            let best = (0..3).map(|_| play(v, s, fs, secs, 128).1).fold(f64::MAX, f64::min);
-            println!("{name:18} {:5.0} Hz: {:7.1} times real time", fs, secs / best);
+            println!("{name:18} {fs:5.0} Hz: {:7.1} times real time", secs / least(v, s, fs));
         }
     }
+    // One at a time, without the street: what each costs of a core.
+    let with = |sets: &[(&str, f64)]| {
+        let mut v = v;
+        sets.iter().for_each(|(k, x)| assert!(v.set(k, *x), "{k}"));
+        v
+    };
+    let line = |keys: &[u8]| {
+        let mut s: Score = (0..(secs / 0.5) as usize).flat_map(|i| keys.iter().enumerate().flat_map(move |(j, k)| events(&format!("{}:{}:0.4:0.9", i as f64 * 0.5 + 0.125 * j as f64, k + i as u8 % 3)))).collect();
+        s.sort_by(|a, b| a.0.total_cmp(&b.0));
+        s
+    };
+    let mut costs = Vec::new();
+    for (name, role, keys) in [("trumpets", 2.0, &[70u8][..]), ("trombones", 3.0, &[58]), ("tenor", 4.0, &[62]), ("sousaphone", 5.0, &[34]), ("drums", 6.0, &[36, 38, 51, 38])] {
+        costs.push((name, least(&with(&[("role", role), ("room", 0.0)]), &line(keys), 48_000.0)));
+    }
+    costs.push(("the street", least(&with(&[("role", 6.0)]), &line(&[36, 38, 51, 38]), 48_000.0) - costs[4].1));
+    println!("{}", costs.iter().map(|(n, t)| format!("{n} {:.2} %", 100.0 * t / secs)).collect::<Vec<_>>().join(", "));
 }
 
 fn main() {

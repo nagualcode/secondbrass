@@ -3,8 +3,8 @@
 //! The loops of the horns keep too many values alive for the compiler to
 //! find the vectors by itself, so this type spells them out: SSE2 on every
 //! 64-bit PC, NEON on every ARM, plain arrays anywhere else. Same
-//! operations, same order, same rounding on all of them; no fused
-//! multiply-add, so a take sounds the same on every machine.
+//! operations in the same order on all of them; [`F4::mad`] is fused where
+//! the processor can, so that two machines agree to the last bit but one.
 
 use std::ops::{Add, AddAssign, Div, Mul, Sub};
 
@@ -106,6 +106,104 @@ impl F4 {
         ))
     }
 
+    /// `self · a + b`. `FMA`: only inside a function compiled for it, and
+    /// not in a closure there.
+    #[inline(always)]
+    pub fn mad<const FMA: bool>(self, a: Self, b: Self) -> Self {
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: part of the base set.
+        return Self(unsafe { vfmaq_f32(b.0, self.0, a.0) });
+        #[cfg(target_arch = "x86_64")]
+        if FMA {
+            // SAFETY: the caller has checked for it.
+            return Self(unsafe { _mm_fmadd_ps(self.0, a.0, b.0) });
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            self * a + b
+        }
+    }
+
+    /// `b − self · a`
+    #[inline(always)]
+    pub fn nmad<const FMA: bool>(self, a: Self, b: Self) -> Self {
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: part of the base set.
+        return Self(unsafe { vfmsq_f32(b.0, self.0, a.0) });
+        #[cfg(target_arch = "x86_64")]
+        if FMA {
+            // SAFETY: the caller has checked for it.
+            return Self(unsafe { _mm_fnmadd_ps(self.0, a.0, b.0) });
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            b - self * a
+        }
+    }
+
+    /// A bit for every lane that has just come up through zero from `was`.
+    #[inline(always)]
+    pub fn rises(self, was: Self) -> u32 {
+        per_cpu!(
+            x86: _mm_movemask_ps(_mm_and_ps(_mm_cmplt_ps(was.0, _mm_setzero_ps()), _mm_cmpge_ps(self.0, _mm_setzero_ps()))) as u32,
+            arm: vaddvq_u32(vandq_u32(vandq_u32(vcltzq_f32(was.0), vcgezq_f32(self.0)), vld1q_u32([1u32, 2, 4, 8].as_ptr()))),
+            plain: (0..4).map(|i| u32::from(was.0[i] < 0.0 && self.0[i] >= 0.0) << i).sum::<u32>()
+        )
+    }
+
+    /// Rows of four lanes into columns, or back.
+    #[inline(always)]
+    pub fn turned(r: [Self; 4]) -> [Self; 4] {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: part of the base set.
+        return unsafe {
+            let (a, b) = (_mm_unpacklo_ps(r[0].0, r[1].0), _mm_unpackhi_ps(r[0].0, r[1].0));
+            let (c, d) = (_mm_unpacklo_ps(r[2].0, r[3].0), _mm_unpackhi_ps(r[2].0, r[3].0));
+            [Self(_mm_movelh_ps(a, c)), Self(_mm_movehl_ps(c, a)), Self(_mm_movelh_ps(b, d)), Self(_mm_movehl_ps(d, b))]
+        };
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: part of the base set.
+        return unsafe {
+            let (a, b) = (vzip1q_f32(r[0].0, r[1].0), vzip2q_f32(r[0].0, r[1].0));
+            let (c, d) = (vzip1q_f32(r[2].0, r[3].0), vzip2q_f32(r[2].0, r[3].0));
+            let half = |x: float32x4_t, y: float32x4_t| {
+                let (x, y) = (vreinterpretq_f64_f32(x), vreinterpretq_f64_f32(y));
+                (Self(vreinterpretq_f32_f64(vzip1q_f64(x, y))), Self(vreinterpretq_f32_f64(vzip2q_f64(x, y))))
+            };
+            let ((w, x), (y, z)) = (half(a, c), half(b, d));
+            [w, x, y, z]
+        };
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            let r = r.map(Self::array);
+            std::array::from_fn(|i| Self::new(std::array::from_fn(|j| r[j][i])))
+        }
+    }
+
+    /// Four signals side by side, from one after the other.
+    #[inline(always)]
+    pub fn weave<const N: usize>(rows: &[[f32; N]; 4]) -> [Self; N] {
+        let mut out = [Self::default(); N];
+        let [a, b, c, d] = rows.each_ref().map(|r| r.as_chunks::<4>().0);
+        for (i, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *o = Self::turned([Self::new(a[i]), Self::new(b[i]), Self::new(c[i]), Self::new(d[i])]);
+        }
+        out
+    }
+
+    /// And one after the other again.
+    #[inline(always)]
+    pub fn unravel<const N: usize>(woven: &[Self; N], rows: &mut [[f32; N]; 4]) {
+        let [a, b, c, d] = rows.each_mut().map(|r| r.as_chunks_mut::<4>().0);
+        for (i, w) in woven.as_chunks::<4>().0.iter().enumerate() {
+            let [w, x, y, z] = Self::turned(*w);
+            a[i] = w.array();
+            b[i] = x.array();
+            c[i] = y.array();
+            d[i] = z.array();
+        }
+    }
+
     /// `self` in the lanes where `x` is below zero, 0 in the others.
     #[inline(always)]
     pub fn where_negative(self, x: Self) -> Self {
@@ -159,5 +257,13 @@ mod tests {
         assert_eq!(x.abs().sqrt().array(), a.map(|v| v.abs().sqrt()));
         assert_eq!(x.signed(y).array(), each(f32::copysign));
         assert_eq!(x.where_negative(y).array(), each(|p, q| if q < 0.0 { p } else { 0.0 }));
+        assert_eq!(F4::new([1.0, 0.0, -1.0, 2.0]).rises(F4::new([-1.0, -1.0, -1.0, 0.0])), 0b0011);
+        assert_eq!(x.mad::<false>(y, x).array().map(|v| (v * 1e3).round()), std::array::from_fn(|i| ((a[i] * b[i] + a[i]) * 1e3).round()));
+        let rows: [[f32; 8]; 4] = std::array::from_fn(|l| std::array::from_fn(|i| (10 * l + i) as f32));
+        let woven = F4::weave(&rows);
+        assert!((0..8).all(|i| woven[i].array() == std::array::from_fn(|l| rows[l][i])));
+        let mut back = [[0.0; 8]; 4];
+        F4::unravel(&woven, &mut back);
+        assert_eq!(back, rows);
     }
 }

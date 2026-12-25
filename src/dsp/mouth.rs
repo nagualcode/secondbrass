@@ -7,6 +7,7 @@
 
 use super::horn::{Attack, Breath, C, HornSpec};
 use super::horns;
+use super::quick::{exp, exp2, ln, log2, pow};
 use super::tuning;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,11 +67,11 @@ pub struct Mouth {
 }
 
 pub fn hz(key: f32) -> f32 {
-    440.0 * 2f32.powf((key - 69.0) / 12.0)
+    440.0 * exp2((key - 69.0) / 12.0)
 }
 
 pub fn key_of(hz: f32) -> f32 {
-    69.0 + 12.0 * (hz / 440.0).log2()
+    69.0 + 12.0 * log2(hz / 440.0)
 }
 
 /// Resonances of a B♭ trumpet, a tenor trombone and a BB♭ sousaphone, and
@@ -179,13 +180,13 @@ impl Mouth {
     /// Everything but the tube for a note of `f` Hz blown with strength `d`
     /// (0 pp, 1 mf, 2 ff, and on to 3).
     pub fn breath(&self, f: f32, d: f32) -> Breath {
-        let r = f64::from(f) / self.at;
+        let r = ln(f / self.at as f32);
         let key = key_of(f);
         let least = (key - self.soft[0]).max(0.0) * self.soft[1];
         let most = (1.0 + (key - self.loud[0]).max(0.0) * self.loud[1]).min(3.5);
-        let d = f64::from(d.max(if least > 0.0 { least } else { -1.0 }).min(most));
-        let [p0, p1, p2] = self.blow.map(f64::ln);
-        let ln = if d < 1.0 {
+        let d = d.max(if least > 0.0 { least } else { -1.0 }).min(most);
+        let [p0, p1, p2] = self.blow.map(|p| ln(p as f32));
+        let hard = if d < 1.0 {
             p0 + (p1 - p0) * d
         } else if d < 2.0 {
             p1 + (p2 - p1) * (d - 1.0)
@@ -195,13 +196,14 @@ impl Mouth {
         };
         // At full strength the horn is of some help a little longer.
         let late = (d - 2.0).clamp(0.0, 1.0);
-        let [from, over, know] = self.alone;
-        let high = ((f64::from(key) - from) / over).clamp(0.0, 1.0).powf(1.0 + late);
+        let [from, over, know] = self.alone.map(|x| x as f32);
+        let high = pow(((key - from) / over).clamp(0.0, 1.0), 1.0 + late);
+        let lips = self.lips as f32;
         Breath {
-            pressure: (ln + self.blow_rise * r.ln() + self.blow_bow * r.ln().powi(2)).exp() as f32,
-            lips: (f64::from(f) * (self.lips + (know - self.lips) * high)) as f32,
-            rest: (self.rest * r.powf(-self.rest_fall) * self.wider.powf(d.clamp(-0.5, 2.6) - 1.0)) as f32,
-            give: (self.give * r.powf(-self.give_fall)) as f32,
+            pressure: exp(hard + self.blow_rise as f32 * r + self.blow_bow as f32 * r * r),
+            lips: f * (lips + (know - lips) * high),
+            rest: self.rest as f32 * exp(ln(self.wider as f32) * (d.clamp(-0.5, 2.6) - 1.0) - self.rest_fall as f32 * r),
+            give: self.give as f32 * exp(-self.give_fall as f32 * r),
             q: self.q as f32,
             width: self.width as f32,
             contact: self.contact as f32,

@@ -20,6 +20,7 @@ use super::horn::{Bank, Buzz, C, FINE, LANES, LONGEST, Past, Pole};
 use super::horns;
 use super::mouth::hz;
 use super::player::{Gesture, Live, Player, SAXOPHONIST, Style};
+use super::quick::{exp, exp2, ln as ln_of, pow};
 use super::tuning;
 use std::f32::consts::TAU;
 
@@ -243,13 +244,13 @@ impl Sax {
     fn shape(&mut self, g: &Gesture, s: &Style) -> Now {
         let r = &self.reed;
         let f0 = hz(g.key);
-        let f = f0 * 2f32.powf(g.cents / 1200.0);
+        let f = f0 * exp2(g.cents / 1200.0);
         let u = f / 261.6;
         // The octave key, with a little reluctance to change its mind.
         let edge = if self.upper { BREAK - 0.25 } else { BREAK + 0.25 };
         self.upper = if g.start { g.key > BREAK } else { g.key > edge };
         let d = self.steady.unwrap_or(g.strength).clamp(-1.0, 3.5);
-        let [p0, p1, p2] = r.blow.map(f32::ln);
+        let [p0, p1, p2] = r.blow.map(ln_of);
         let ln = if d < 1.0 {
             p0 + (p1 - p0) * d
         } else if d < 2.0 {
@@ -259,21 +260,21 @@ impl Sax {
         };
         // Loud is a stiffer lip on a wider reed, in the proportion that leaves
         // the shape of the wave alone; what is left is for the breath.
-        let size = 10f32.powf((d - MEASURED) * STEP / 20.0);
-        let open = r.open * u.powf(-r.open_fall) * r.wider.powf(d.min(2.6) - 1.0) * size.sqrt();
-        let shut = r.shut * u.powf(r.shut_rise) * size;
+        let size = exp((d - MEASURED) * STEP / 20.0 * std::f32::consts::LN_10);
+        let open = r.open * pow(u, -r.open_fall) * pow(r.wider, d.min(2.6) - 1.0) * size.sqrt();
+        let shut = r.shut * pow(u, r.shut_rise) * size;
         // Low notes would rather be the octave when blown at, high ones the
         // octave below when not.
-        let blown = if self.upper { ln.exp().clamp(0.54, 0.90) } else { ln.exp().min(0.90) };
+        let blown = if self.upper { exp(ln).clamp(0.54, 0.90) } else { exp(ln).min(0.90) };
         // The workbench is where the table comes from; it does without.
         let known = if self.steady.is_some() { 1.0 } else { tuning::aim_tenor(g.key, d) };
-        let aim = f * 2f32.powf(self.ear / 1200.0) * known;
+        let aim = f * exp2(self.ear / 1200.0) * known;
         let len = |n: f32| ((n * C as f32 / aim - 2.0 * TIP as f32) / C as f32 * self.fs).max(FINE as f32 + 4.0);
         let w = TAU * r.hz / self.fs;
         let long = C as f32 / (if self.upper { 1.0 } else { 2.0 } * f);
         // Holes that send back more let out less of the bottom; that is not
         // what playing louder does.
-        let higher = (r.cut_loud * (d - 1.0)).exp();
+        let higher = exp(r.cut_loud * (d - 1.0));
         Now {
             // Nobody blows a reed shut: there is always a little left.
             pressure: blown.min(0.92) * shut * g.breath,
@@ -287,7 +288,7 @@ impl Sax {
             shine: long / TIP as f32 * higher,
             growl: 0.75 * g.growl,
             air: 0.5 * s.air,
-            cut: r.cut * u.powf(r.cut_rise) * higher,
+            cut: r.cut * pow(u, r.cut_rise) * higher,
             keep: r.keep,
         }
     }
@@ -344,7 +345,7 @@ impl Sax {
         let high = (g.key - 60.0).max(0.0);
         self.vent[0].notch(0.5 * hz(g.key), 1.6, self.fs);
         self.vent[1].notch(1.5 * hz(g.key), 1.6 + 0.09 * high, self.fs);
-        let ks = 1.0 - (-TAU * 0.5 * hz(g.key) / self.fs).exp();
+        let ks = 1.0 - exp(-TAU * 0.5 * hz(g.key) / self.fs);
         let mut n = a;
         let mut wave = [0.0f32; FINE];
         let mut seen = [0.0f32; FINE];
@@ -394,20 +395,20 @@ impl Sax {
         }
         self.past.write(&wave);
         let four: [F4; FINE] = std::array::from_fn(|i| F4::new([out[i], 0.0, 0.0, 0.0]));
-        let y = self.out.block(&four);
+        let y = self.out.block::<false>(&four);
         self.loud = 0.0;
         for (o, y) in out.iter_mut().zip(&y) {
             *o = y.array()[0];
             self.loud = self.loud.max(o.abs());
         }
-        self.buzz.listen(&seen, 1.0 - (-1.0 / (0.02 * self.fs)).exp());
+        self.buzz.listen(&seen, 1.0 - exp(-1.0 / (0.02 * self.fs)));
     }
 
     fn listen(&mut self, g: &Gesture) {
         if g.start {
             self.ear *= 0.5;
         }
-        let f = hz(g.key) * 2f32.powf(g.cents / 1200.0);
+        let f = hz(g.key) * exp2(g.cents / 1200.0);
         if !g.sounding || g.falling || g.since < 0.03 {
             self.buzz.forget();
             return;

@@ -21,6 +21,9 @@
 //! in an endless tube.
 
 use super::four::F4;
+use super::quick::exp;
+use super::simd::Simd;
+use crate::dispatch;
 use std::f64::consts::TAU;
 
 /// Samples at the horns' own rate in one turn of the clock.
@@ -139,6 +142,7 @@ impl<const N: usize> Bank<N> {
         let mut turn = [[[0.0f32; LANES]; 2]; N];
         let mut tap = [[[0.0f32; LANES]; 2]; N];
         let mut direct = [0.0f32; LANES];
+        const { assert!(N.is_multiple_of(4) && LONGEST.is_multiple_of(FINE), "four at a time") };
         for (l, (poles, d)) in of.iter().enumerate() {
             assert!(poles.len() <= N, "{} sections", poles.len());
             let mut d = d * gain;
@@ -170,17 +174,29 @@ impl<const N: usize> Bank<N> {
     }
 
     #[inline(always)]
-    pub fn block(&mut self, x: &[F4; FINE]) -> [F4; FINE] {
-        let mut y: [F4; FINE] = std::array::from_fn(|i| self.direct * x[i]);
-        for ((turn, tap), state) in self.turn.iter().zip(&self.tap).zip(&mut self.state) {
-            let [mut re, mut im] = *state;
+    pub fn block<const FMA: bool>(&mut self, x: &[F4; FINE]) -> [F4; FINE] {
+        let mut y = *x;
+        for y in &mut y {
+            *y = self.direct * *y;
+        }
+        // Every sample of a resonance waits for the one before it: four of
+        // them at a time, and the processor has something to do meanwhile.
+        const M: usize = 4;
+        let (turns, taps, states) = (self.turn.as_chunks::<M>().0, self.tap.as_chunks::<M>().0, self.state.as_chunks_mut::<M>().0);
+        for ((turn, tap), state) in turns.iter().zip(taps).zip(states) {
+            let mut s = *state;
             for i in 0..FINE {
-                let r = turn[0] * re - turn[1] * im + x[i];
-                im = turn[1] * re + turn[0] * im;
-                re = r;
-                y[i] += tap[0] * re + tap[1] * im;
+                let mut sum = y[i];
+                for k in 0..M {
+                    let [re, im] = s[k];
+                    let r = turn[k][1].nmad::<FMA>(im, turn[k][0].mad::<FMA>(re, x[i]));
+                    let q = turn[k][1].mad::<FMA>(re, turn[k][0] * im);
+                    s[k] = [r, q];
+                    sum = tap[k][1].mad::<FMA>(q, tap[k][0].mad::<FMA>(r, sum));
+                }
+                y[i] = sum;
             }
-            *state = [re, im];
+            *state = s;
         }
         y
     }
@@ -207,9 +223,8 @@ impl Past {
     }
 
     pub fn write(&mut self, x: &[f32; FINE]) {
-        for (i, x) in x.iter().enumerate() {
-            self.buf[(self.at + i) & (LONGEST - 1)] = *x;
-        }
+        // Always in one piece: turns are a power of two long, and so is this.
+        self.buf[self.at..self.at + FINE].copy_from_slice(x);
         self.at = (self.at + FINE) & (LONGEST - 1);
     }
 
@@ -218,14 +233,17 @@ impl Past {
     /// back from a bell.
     #[inline]
     pub fn read(&self, d: f32, step: f32) -> [f32; FINE] {
-        if step == 0.0 {
-            // A tube nobody moves: most of them, most of the time.
-            let k = d as usize;
-            let f = d - k as f32;
+        let k = d as usize;
+        if k == (d + step * (FINE - 1) as f32) as usize {
+            // A tube nobody moves, or not by a whole sample: most of them,
+            // most of the time.
             let j = (self.at + LONGEST - 1 - k) & (LONGEST - 1);
             if j + FINE < LONGEST {
                 let x: &[f32; FINE + 1] = self.buf[j..j + FINE + 1].try_into().expect("in one piece");
-                return std::array::from_fn(|i| x[i + 1] + f * (x[i] - x[i + 1]));
+                return std::array::from_fn(|i| {
+                    let f = d + step * i as f32 - k as f32;
+                    x[i + 1] + f * (x[i] - x[i + 1])
+                });
             }
         }
         std::array::from_fn(|i| {
@@ -295,6 +313,65 @@ impl Buzz {
             self.was = x;
         }
     }
+
+    /// The same for four at a time, who seldom have something to say.
+    #[inline(always)]
+    fn listen_all<const FMA: bool>(all: &mut [Self; LANES], h: &[F4; FINE], k: F4) {
+        let (mut mean, mut was) = ([0.0f32; LANES], [0.0f32; LANES]);
+        for (l, b) in all.iter().enumerate() {
+            mean[l] = b.mean;
+            was[l] = b.was;
+        }
+        let (mut mean, mut was) = (F4::new(mean), F4::new(was));
+        for (i, h) in h.iter().enumerate() {
+            mean = k.mad::<FMA>(*h - mean, mean);
+            let x = *h - mean;
+            let up = x.rises(was);
+            if up != 0 {
+                let (before, after) = (was.array(), x.array());
+                for (l, b) in all.iter_mut().enumerate().filter(|(l, _)| up >> l & 1 == 1) {
+                    let part = after[l] / (after[l] - before[l] + 1e-12);
+                    let gone = (i + 1) as f32;
+                    b.span += b.since + gone - part;
+                    b.swings += 1;
+                    b.since = part - gone;
+                }
+            }
+            was = x;
+        }
+        let (mean, was) = (mean.array(), was.array());
+        for (l, b) in all.iter_mut().enumerate() {
+            b.since += FINE as f32;
+            b.mean = mean[l];
+            b.was = was[l];
+        }
+    }
+}
+
+/// A die thrown `n` times ahead: what to multiply by, and what to add.
+const AHEAD: [[u32; 2]; FINE * LANES] = {
+    let mut t = [[1u32, 0u32]; FINE * LANES];
+    let (mut a, mut c, mut i) = (1u32, 0u32, 0);
+    while i < FINE * LANES {
+        a = a.wrapping_mul(1_664_525);
+        c = c.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        t[i] = [a, c];
+        i += 1;
+    }
+    t
+};
+
+/// Noise for everybody, −1 … 1.
+#[inline(always)]
+fn throws(dice: &mut u32) -> [[f32; LANES]; FINE] {
+    let mut out = [[0.0f32; LANES]; FINE];
+    let d = *dice;
+    for (o, [a, c]) in out.as_flattened_mut().iter_mut().zip(&AHEAD) {
+        *o = (d.wrapping_mul(*a).wrapping_add(*c) >> 8) as i32 as f32 * (1.0 / 8_388_608.0) - 1.0;
+    }
+    let [a, c] = AHEAD[FINE * LANES - 1];
+    *dice = d.wrapping_mul(a).wrapping_add(c);
+    out
 }
 
 /// The controls of four horns, as numbers for the loop.
@@ -325,6 +402,11 @@ impl Drive {
 }
 
 pub struct Pack {
+    simd: Simd,
+    /// Where the losses of the tube bend; how quickly the ear finds the
+    /// middle of the lips' swing.
+    under: F4,
+    settle: f32,
     pub spec: [&'static HornSpec; LANES],
     fs: f64,
     now: [Breath; LANES],
@@ -367,6 +449,16 @@ pub struct Pack {
 /// Corner of the shelf that a longer tube puts in the way of the treble.
 const SHELF_HZ: f64 = 300.0;
 
+/// The same loops twice, see [`super::simd`].
+#[inline(always)]
+fn turn_by<const FMA: bool>(p: &mut Pack, to: &[Breath; LANES], out: &mut [[f32; FINE]; LANES]) {
+    p.run_by::<FMA>(to, out);
+}
+
+dispatch! {
+    fn turn(p: &mut Pack, to: &[Breath; LANES], out: &mut [[f32; FINE]; LANES]) = turn_by
+}
+
 impl Pack {
     pub fn new(spec: [&'static HornSpec; LANES], fs: f64, seed: u32) -> Self {
         let t = 1.0 / fs;
@@ -379,8 +471,11 @@ impl Pack {
         });
         assert!(spec.iter().filter(|s| s.cone.is_some()).count() <= 1, "one sousaphone to a pack");
         let mut p = Self {
+            simd: Simd::detect(),
             spec,
             fs,
+            under: F4::splat((1.0 - (-TAU * SHELF_HZ * t).exp()) as f32),
+            settle: 1.0 - (-1.0 / (0.02 * fs as f32)).exp(),
             now: [Breath::default(); LANES],
             delay: [1000.0; LANES],
             fresh: [true; LANES],
@@ -515,7 +610,7 @@ impl Pack {
             let w = std::f32::consts::TAU * b.lips.clamp(8.0, 4000.0) * t;
             let extra = b.extra.max(0.0);
             // What a longer tube loses, there and back, at 60 Hz and above.
-            let (lo, hi) = ((-self.loss[l] * 60f32.sqrt() * extra).exp(), (-self.loss[l] * 1200f32.sqrt() * extra).exp());
+            let (lo, hi) = (exp(-self.loss[l] * 60f32.sqrt() * extra), exp(-self.loss[l] * 1200f32.sqrt() * extra));
             let keep = lo * (1.0 - b.leak);
             let row = [b.pressure, w * w, 1.0 / (1.0 + w / b.q.max(0.5)), b.rest, b.give, b.width * self.area[l], b.contact, b.air, b.growl, b.edge * self.steepen[l], keep, (lo - hi) * (1.0 - b.leak), b.open];
             for (x, v) in x.iter_mut().zip(row) {
@@ -527,6 +622,11 @@ impl Pack {
 
     /// One turn of the clock: [`FINE`] samples of each horn, Pa at a metre.
     pub fn run(&mut self, to: &[Breath; LANES], out: &mut [[f32; FINE]; LANES]) {
+        turn(self.simd, self, to, out);
+    }
+
+    #[inline(always)]
+    fn run_by<const FMA: bool>(&mut self, to: &[Breath; LANES], out: &mut [[f32; FINE]; LANES]) {
         for l in 0..LANES {
             if std::mem::take(&mut self.fresh[l]) {
                 self.now[l] = to[l];
@@ -537,31 +637,27 @@ impl Pack {
             }
         }
         let (a, b) = (self.drive(&self.now), self.drive(to));
-        let back = self.back(to, &a, &b);
-        let (mouth, leaving) = self.lips(&a, &b, &back, to);
-        for l in 0..LANES {
-            let x: [f32; FINE] = std::array::from_fn(|i| mouth[i][l]);
-            self.past[l].write(&x);
+        let back = self.back::<FMA>(to, &a, &b);
+        let (mouth, leaving) = self.lips::<FMA>(&a, &b, &back, to);
+        let mut rows = [[0.0f32; FINE]; LANES];
+        F4::unravel(&mouth, &mut rows);
+        for (past, x) in self.past.iter_mut().zip(&rows) {
+            past.write(x);
         }
-        let front = self.steepen(leaving, &a, &b);
-        let y = self.outward.block(&front);
-        for l in 0..LANES {
-            self.loud[l] = 0.0;
-        }
+        let front = self.steepen::<FMA>(leaving, &a, &b);
+        let y = self.outward.block::<FMA>(&front);
         let mut loud = F4::default();
-        for (i, y) in y.iter().enumerate() {
+        for y in &y {
             loud = loud.max(y.abs());
-            let y = y.array();
-            for l in 0..LANES {
-                out[l][i] = y[l];
-            }
         }
+        F4::unravel(&y, out);
         self.loud = loud.array();
         self.now = *to;
     }
 
     /// What comes back up the tube to the throat.
-    fn back(&mut self, to: &[Breath; LANES], a: &Drive, b: &Drive) -> [F4; FINE] {
+    #[inline(always)]
+    fn back<const FMA: bool>(&mut self, to: &[Breath; LANES], a: &Drive, b: &Drive) -> [F4; FINE] {
         let mut rows = [[0.0f32; FINE]; LANES];
         for l in 0..LANES {
             let want = self.samples(l, to[l].extra);
@@ -574,15 +670,19 @@ impl Pack {
         }
         let (dk, ds) = ((b.keep - a.keep) * F4::splat(1.0 / FINE as f32), (b.shelf - a.shelf) * F4::splat(1.0 / FINE as f32));
         let (mut keep, mut shelf) = (a.keep, a.shelf);
-        let k = F4::splat((1.0 - (-TAU * SHELF_HZ / self.fs).exp()) as f32);
-        let mut x: [F4; FINE] = std::array::from_fn(|i| {
-            let x = F4::new([rows[0][i], rows[1][i], rows[2][i], rows[3][i]]);
-            self.low += k * (x - self.low);
+        let rows = F4::weave(&rows);
+        let k = self.under;
+        let mut x = [F4::default(); FINE];
+        let mut low = self.low;
+        for (i, y) in x.iter_mut().enumerate() {
+            let x = rows[i];
+            low = k.mad::<FMA>(x - low, low);
             keep += dk;
             shelf += ds;
-            x * keep - (x - self.low) * shelf
-        });
-        let Some(c) = self.cone.as_deref_mut() else { return self.echo.block(&x) };
+            *y = shelf.nmad::<FMA>(x - low, x * keep);
+        }
+        self.low = low;
+        let Some(c) = self.cone.as_deref_mut() else { return self.echo.block::<FMA>(&x) };
         // The sousaphone's lane takes the long way round.
         let l = c.lane;
         let home = c.home.read(c.len, 0.0);
@@ -601,7 +701,7 @@ impl Pack {
             y[l] = far[i];
             x[i] = F4::new(y);
         }
-        let mut y = self.echo.block(&x);
+        let mut y = self.echo.block::<FMA>(&x);
         let mut rung = [0.0f32; FINE];
         for i in 0..FINE {
             let mut z = y[i].array();
@@ -616,10 +716,13 @@ impl Pack {
     /// Breath, lips, cup and throat. Returns the wave that goes down the
     /// tube, and the same with what the throat lets through as waves.
     #[inline(always)]
-    fn lips(&mut self, a: &Drive, b: &Drive, back: &[F4; FINE], to: &[Breath; LANES]) -> ([[f32; LANES]; FINE], [F4; FINE]) {
+    fn lips<const FMA: bool>(&mut self, a: &Drive, b: &Drive, back: &[F4; FINE], to: &[Breath; LANES]) -> ([F4; FINE], [F4; FINE]) {
         const PER: f32 = 1.0 / FINE as f32;
         let one = F4::splat(1.0);
         let two = F4::splat(2.0);
+        let four = F4::splat(4.0);
+        let half = F4::splat(0.5);
+        let dull = F4::splat(0.4);
         let zero = F4::default();
         let per = F4::splat(PER);
         let step = |x: F4, y: F4| (y - x) * per;
@@ -642,10 +745,10 @@ impl Pack {
         let voice = F4::new(std::array::from_fn(|l| to[l].voice / self.fs as f32));
         let mut ph = F4::new(self.phase);
         let (mut h, mut v, mut cup, mut flow, mut lead, mut hiss) = (self.h, self.v, self.cup, self.flow, self.lead, self.hiss);
-        let mut down = [[0.0f32; LANES]; FINE];
+        let mut down = [zero; FINE];
         let mut leaving = [zero; FINE];
-        let mut seen = [[0.0f32; FINE]; LANES];
-        let mut dice = self.dice;
+        let mut seen = [zero; FINE];
+        let thrown = throws(&mut self.dice);
         let growls = to.iter().chain(&self.now).any(|b| b.growl > 0.0);
         for i in 0..FINE {
             d.p += s.p;
@@ -665,45 +768,36 @@ impl Pack {
                 let folds = open * open * (one - open) * F4::splat(6.75);
                 p = p * (one - d.growl * (one - folds));
             }
-            // Turbulence in the gap: four throws of one die.
-            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let throw = |k: u32| (dice.rotate_left(8 * k) >> 8) as f32 * (1.0 / 8_388_608.0) - 1.0;
-            hiss += F4::splat(0.4) * (F4::new([throw(0), throw(1), throw(2), throw(3)]) - hiss);
+            // Turbulence in the gap.
+            hiss = dull.mad::<FMA>(F4::new(thrown[i]) - hiss, hiss);
             let inn = back[i];
             // Throat.
-            flow = (flow + self.kl * (cup - two * inn)) * self.kd;
+            flow = self.kl.mad::<FMA>(cup - two * inn, flow) * self.kd;
             // Lips: a jet through the gap, solved with the cup it fills.
             let gap = d.width * h.max(zero);
-            let rest = cup - self.kc * flow;
+            let rest = self.kc.nmad::<FMA>(flow, cup);
             let push = p - rest;
             let kg = self.kc * gap;
-            let root = ((kg * kg + F4::splat(4.0) * push.abs()).sqrt() - kg) * F4::splat(0.5);
-            let jet = (gap * root).signed(push) * (one + d.air * hiss);
+            let root = (kg.mad::<FMA>(kg, four * push.abs()).sqrt() - kg) * half;
+            let jet = (gap * root).signed(push) * d.air.mad::<FMA>(hiss, one);
             let across = (root * root).signed(push);
-            cup = rest + self.kc * jet;
+            cup = self.kc.mad::<FMA>(jet, rest);
             // Lips: a spring, stiffer when they meet.
             let shut = one + d.contact.where_negative(h);
-            v = (v + d.w2 * (d.rest - h * shut + d.give * across)) * d.ring;
+            v = d.w2.mad::<FMA>(d.give.mad::<FMA>(across, h.nmad::<FMA>(shut, d.rest)), v) * d.ring;
             h += v;
             let wave = flow + inn;
-            down[i] = wave.array();
-            let hs = h.array();
-            for l in 0..LANES {
-                seen[l][i] = hs[l];
-            }
-            let e = self.first * (cup - flow - two * inn - self.friction * flow) + self.second * (jet - flow);
-            lead[0] += self.kv * (e - lead[0]);
-            lead[1] += self.kv * (lead[0] - lead[1]);
+            down[i] = wave;
+            seen[i] = h;
+            let e = self.second.mad::<FMA>(jet - flow, self.first * self.friction.nmad::<FMA>(flow, cup - flow - two * inn));
+            lead[0] = self.kv.mad::<FMA>(e - lead[0], lead[0]);
+            lead[1] = self.kv.mad::<FMA>(lead[0] - lead[1], lead[1]);
             leaving[i] = wave + lead[1];
         }
         [self.h, self.v, self.cup, self.flow, self.hiss] = [h, v, cup, flow, hiss];
         self.lead = lead;
         self.phase = ph.array();
-        self.dice = dice;
-        let k = 1.0 - (-1.0 / (0.02 * self.fs as f32)).exp();
-        for (b, h) in self.buzz.iter_mut().zip(&seen) {
-            b.listen(h, k);
-        }
+        Buzz::listen_all::<FMA>(&mut self.buzz, &seen, F4::splat(self.settle));
         (down, leaving)
     }
 
@@ -711,9 +805,9 @@ impl Pack {
     /// every sample by as much as it is high (Lax and Wendroff), and lets
     /// the walls take a little of the edge off.
     #[inline(always)]
-    fn steepen(&mut self, mut x: [F4; FINE], a: &Drive, b: &Drive) -> [F4; FINE] {
+    fn steepen<const FMA: bool>(&mut self, mut x: [F4; FINE], a: &Drive, b: &Drive) -> [F4; FINE] {
         const WALLS: f32 = 1.0 / STEPS as f32;
-        let (one, half, wall) = (F4::splat(1.0), F4::splat(0.5), F4::splat(0.5 * WALLS));
+        let (one, less, half, wall) = (F4::splat(1.0), F4::splat(-1.0), F4::splat(0.5), F4::splat(0.5 * WALLS));
         let mid = (a.edge + b.edge) * half;
         let step = (b.open - a.open) * F4::splat(1.0 / FINE as f32);
         let mut open = a.open;
@@ -721,16 +815,24 @@ impl Pack {
             open += step;
             *x = *x * open;
         }
-        for [g0, g1] in &mut self.steps {
-            let (mut p, mut q) = (*g0, *g1);
+        // Two steps at a time: half as many trips to memory.
+        const M: usize = 2;
+        for steps in self.steps.as_chunks_mut::<M>().0 {
+            let mut g = *steps;
             for x in &mut x {
-                let d = (mid * p).min(one).max(F4::splat(-1.0));
-                let y = p + half * d * (*x - q) + (half * d * d + wall) * (*x + q - (p + p));
-                q = p;
-                p = *x;
-                *x = y;
+                let mut now = *x;
+                for g in &mut g {
+                    let [p, q] = *g;
+                    // Half of how far this one moves, against a sample.
+                    let d = half * (mid * p).min(one).max(less);
+                    let bend = (now + q) - (p + p);
+                    let y = d.mad::<FMA>(d + d, wall).mad::<FMA>(bend, d.mad::<FMA>(now - q, p));
+                    *g = [now, p];
+                    now = y;
+                }
+                *x = now;
             }
-            [*g0, *g1] = [p, q];
+            *steps = g;
         }
         x
     }
