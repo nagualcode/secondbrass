@@ -25,7 +25,7 @@ A New Orleans street band as a plug-in: trumpets, trombones, a tenor saxophone, 
 3. [Threads](#3-threads)
 4. [From MIDI to sound](#4-from-midi-to-sound)
 5. [The parts](#5-the-parts)
-6. [Speed](#6-speed)
+6. [Speed and memory](#6-speed-and-memory)
 7. [The editor](#7-the-editor)
 8. [Parameters, presets, saved sessions](#8-parameters-presets-saved-sessions)
 9. [How to …](#9-how-to-)
@@ -169,12 +169,41 @@ What each one models, and why with these values, is in [docs/ACOUSTICS.md](docs/
 
 **In tune.** Nothing in there knows what a pitch is: a horn plays where lips and tube agree. `tuning_table.rs` says how long to make the tube for every key and four strengths, and `Section` listens to itself and corrects what is left, as players do. **After any change to horn.rs, mouth.rs, horns.rs or sax.rs**: `secondbrass-render tune`, then build again.
 
+**One note after another.** `Player` keeps the last note, with its key and its strength, until the tongue has come up; only then does `Gesture::start` say that everything may change at once. Whatever you add to a horn, change it there. The tests called `a_new_note_does_not_tick` listen above 5 kHz.
+
 **Tenor** (`sax.rs`). The same idea with a reed that the breath pushes shut and a cone. From C4 up it takes the octave key.
 
 **Drums** (`kit.rs` and what it calls). The engine of [Tambook](https://github.com/nagualcode/tambook), cut down to what two drummers carry, with other drums in it.
 
-**Numbers.** Signals are `f32`, and so are the loops; whatever is computed once is `f64`. Subnormals are flushed. No fused multiply-add, so Intel and ARM round alike.
-@@SPEED@@
+**Numbers.** Signals are `f32`, and so are the loops; whatever is computed once is `f64`. Subnormals are flushed. A processor that can multiply and add in one step does so, and rounds once instead of twice: two machines agree to the ear, not to the bit.
+
+## 6. Speed and memory
+
+Times faster than real time on one core of the machines the rehearsal ran on, host at 48 kHz (in brackets: 96 kHz):
+
+| | Apple M1, a virtual one | Windows, x86_64 | Linux, x86_64 |
+|---|---|---|---|
+| Everybody: eight brass and a tenor, two drummers, the street | 22 (21) | 21 (20) | 32 (30) |
+| As it comes: two trumpets, two trombones, tenor, sousaphone, drummers, the street | 24 (23) | 23 (22) | 34 (32) |
+| One key held down | 33 (33) | 31 (29) | 46 (43) |
+| Nobody plays | asleep | asleep | asleep |
+
+Of one core of that M1, trumpets, trombones and sousaphone take 0.9 % each, the drummers 1.1 %, tenor and street 0.6 % each. Rented machines are not alike: the same code has been half as fast again from one day to the next, so compare two versions on one machine.
+
+0.8 MB of memory per instance and 1.2 MB more for the first, which is ready after 20 ms and the next ones after half a millisecond. The editor lays out a frame in 1 ms.
+
+Why it is fast, so that it stays fast:
+
+- **Four horns for the price of one.** `Pack` keeps four horns in the four lanes of a register; an idle lane costs as much as a busy one. So the sousaphone sits with the trumpets, and nobody else would fit.
+- **Once a turn, not once a sample.** Whatever a person decides, and nearly every power and exponential, is computed every 16 samples and walked to. Per sample there is only what goes round in a horn.
+- **Nothing waits for itself.** A resonator needs its own last sample, some fourteen cycles away; thirty-two of them side by side keep the processor busy meanwhile. That is what `bank.rs` and `Solo` in `horn.rs` are about.
+- **What has died away is not computed.** Voices of a drum fall asleep one by one, horns, tenor and street as a whole, and in the end the band.
+- **Hosts above 64 kHz hear the same band, upsampled.**
+
+`secondbrass-render bench` prints such a table, and the share of each section; two ignored tests, `engine_memory` and `editor_cost`, print the rest.
+
+**An optimisation must not change the sound.** Keep the renderer from before, render the same tune with both, subtract. What is left should sit 60 dB or more under the music; what each step of the past left is in [docs/ACOUSTICS.md §12](docs/ACOUSTICS.md#12-what-it-costs).
+
 ## 7. The editor
 
 egui, drawn by wgpu, in immediate mode: `secondbrass_ui` lays the whole window out in every frame. No images; everything is a flat shape with a slightly wrong edge.
@@ -217,16 +246,16 @@ Factory presets are `factory/<Category>/<Name>.preset`: a name, a comment, and a
 
 | Gate | What it guards |
 |---|---|
-| `src/tests.rs` | the plug-in as a host sees it: tuning at three sample rates, loud is bright, attacks, slurs, bends, pedals, channels, drums on time, panic, sleep, state, nonsense from controllers, the same result for every block size, nothing above the ceiling, every preset |
+| `src/tests.rs` | the plug-in as a host sees it: tuning at three sample rates, loud is bright, attacks, slurs, bends, pedals, channels, drums on time, panic, sleep, state, nonsense from controllers, the same result for every block size, nothing above the ceiling, no tick from anything one can turn, every preset |
 | `--features rt-paranoid` | no allocation in the audio thread, and a test that the checker would notice one |
 | `--profile checked` | the same tests with overflow checks and debug assertions |
-| tests in `dsp/*` | filters against what they were computed from, modes against theory, horns that fall silent when left alone |
+| tests in `dsp/*` | filters against what they were computed from, modes against theory, horns that fall silent when left alone, notes that follow one another without a tick |
 | tests in `band.rs` | what a key does |
 | `src/ui/tests.rs` | the plan fits fifteen windows from 320 × 320 to 2800 × 1900; every parameter has exactly one control; every control, disc and musician answers the mouse |
 | `cargo clippy --all-targets --no-default-features` | no warnings |
-| `pluginval`, strictness 10 | the VST3, on all three systems in CI (there without its window tests: no screen) |
+| `pluginval`, strictness 10 | the VST3, window included, on all three systems in CI |
 | `auval -strict` | the Audio Unit, in CI |
-| `clap-validator` | the CLAP, by hand |
+| `clap-validator` | the CLAP, on all three systems in CI |
 
 Tests marked `#[ignore]` are measurements and pictures; their comments say how to run them.
 
@@ -235,7 +264,7 @@ Tests marked `#[ignore]` are measurements and pictures; their comments say how t
 `.github/workflows/release.yml` tests, builds, validates and packs on macOS, Windows and Linux.
 
 1. Set the version in `Cargo.toml`, build once so that `Cargo.lock` follows, commit, push.
-2. Optional rehearsal, which publishes nothing: `gh workflow run release.yml`. The archives are attached to the run.
+2. Optional rehearsal, which publishes nothing: push to the branch `rehearsal`, or `gh workflow run release.yml`. The archives are attached to the run, and its notes say how fast it was.
 3. Either `git tag v1.2.3 && git push origin v1.2.3` (the tag has to match `Cargo.toml`), or `gh workflow run release.yml -f publish=true`, which makes the tag itself.
 
 Do not move a published tag; make a new patch version. The macOS files are signed ad hoc and not notarised, which is why the installer clears the quarantine flag.
@@ -248,6 +277,7 @@ Do not move a published tag; make a new patch version. The macOS files are signe
 - **The name has a space in it**, and so have the bundles. Quote them.
 - **A sampled resonance is not a resonance.** `Bank::new` takes off what sampling adds at the bottom. Leave that out and the bells let through bass that never left a trumpet; it took the recordings to notice.
 - **A tenor that is louder is not a tenor played harder.** Reed, breath and holes move together with strength (`Sax::shape`); move one alone and it lands in another register.
+- **Do not put a new `Snare` under a ringing head.** Its wires would start at rest and be thrown off at full scale; `Snare::tighten` leaves them where they are.
 - **New enum values go last**, in the parameter enums too: sessions save the index.
 
 ## Licence

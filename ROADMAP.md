@@ -11,14 +11,15 @@ What exists, how sure we are of it, and what is missing. The evidence is in
 | Sousaphone | 3.7 dB rms | 21 notes of an old tuba, not of a sousaphone |
 | Tenor | 5.0 dB rms; gains too little treble when played louder | 34 recorded notes |
 | Tuning, held notes | within 2 cents nearly everywhere, up to 6 at the bottom of tenor and sousaphone | equal temperament |
-| Slurs | 27 of 1652 end more than 15 cents off, by up to 25 | every other key, fourteen sizes, two strengths |
+| Slurs | 20 of 1652 end more than 15 cents off, by up to 26, nearly all at the bottom of the sousaphone | every other key, fourteen sizes, two strengths |
 | Cup and throat | two lumps; two resonances of the trumpet 40 cents off the bore they stand for | the bore itself |
 | Lips | plausible numbers, found from sound alone | papers |
 | Beginnings of notes | three to five times as quick as in a laboratory, on purpose | the same recordings |
 | Snare | octaves within 7 dB, decay within 0.03 s | ten recorded strokes |
 | Bass drum | pitch and decay in the range of the recorded ones | bare strokes in concerts |
-| Cymbal, cowbell, claps, tambourine | right families of modes, sizes by design | hardly anything |
-| The whole band | 2.6 dB rms in third octaves; too much at 63 and 160 Hz | nine recorded concerts |
+| Cymbal, cowbell, claps, tambourine | right families of modes, sizes by design | the treble of whole concerts |
+| Held notes | tremble as recorded ones do, within a factor of two or three; the upper harmonics of the sousaphone less | 223 recorded notes |
+| The whole band | 2.5 dB rms in third octaves, too much at 63 and 160 Hz; its colours lie within the family of the recorded bands, its movement outside | nine recorded concerts |
 | Players: lateness, slides, scoops, falls, growl | designed | |
 | Four places | designed; none of them measured | |
 

@@ -138,7 +138,7 @@ What has gone pale does nothing just now. The window takes any size; small ones 
 | Vibrato, Rate | a wave: its height, and further along its length | In cents either side, and times a second. It starts when the note has settled. |
 | Growl | teeth | A voice in the throat, next to the note and never quite in tune with it. |
 | Swell | a bar that grows | Hit, drop back at once, and grow. Hold the chord and wait for it. |
-| Loose | six squares, more or less in line | How far from each other they are, in time, in tune and in temper. |
+| Loose | six squares, more or less in line | How far from each other they are, in time, in tune and in temper, and how much a held note trembles. At 0 nobody has ever been nervous. |
 | Air | a cloud | Breath that did not become a note. |
 | Brass | a wave leaning forward | How much a loud wave steepens on its way down the tube. 100% is the horns as built. At 0 the air has forgotten how. |
 | Aim | a bell, from the front to the side | Where the bells point: at you, past you, aside, up the street. |

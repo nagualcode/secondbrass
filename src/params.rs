@@ -136,7 +136,8 @@ pub struct SecondBrassParams {
     /// Hit, drop back, grow.
     #[param(name = "Swell", group = "Style", range = "linear(0, 1)", default = 0.0, unit = "%")]
     pub swell: FloatParam,
-    /// How far they are from each other, in time and in tune.
+    /// How far they are from each other, in time and in tune, and how far
+    /// each of them is from standing still.
     #[param(name = "Loose", group = "Style", range = "linear(0, 1)", default = 0.35, unit = "%")]
     pub loose: FloatParam,
     #[param(name = "Air", group = "Style", range = "linear(0, 1)", default = 0.3, unit = "%")]

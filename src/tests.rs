@@ -749,6 +749,42 @@ fn shoot(path: &str, params: &Arc<SecondBrassParams>, w: u32, h: u32) {
 
 const TUTTI: [(usize, f32, f32); 6] = [(0, 77.0, 12.0), (1, 70.0, 6.0), (3, 58.0, 9.0), (4, 47.0, 3.0), (7, 62.0, 5.0), (8, 34.0, 9.0)];
 
+/// How much memory a band takes, once everybody has played, and how long it
+/// takes to build one.
+/// `cargo test --release --lib engine_memory -- --ignored --nocapture`
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "a measurement"]
+fn engine_memory() {
+    let private = || -> usize {
+        let s = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
+        s.lines().find_map(|l| l.strip_prefix("Private_Dirty:")).and_then(|l| l.trim().trim_end_matches(" kB").trim().parse().ok()).unwrap_or(0)
+    };
+    let s = settings(&[]);
+    let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+    let mut play = |fs: f64| {
+        let t = std::time::Instant::now();
+        let mut e = engine(fs, &s);
+        let built = 1e3 * t.elapsed().as_secs_f64();
+        for k in [24, 26, 27, 34, 58, 62, 65, 70] {
+            e.note_on(k, 0.8, 0);
+        }
+        for _ in 0..(fs / 512.0) as usize {
+            e.process(&mut l, &mut r);
+        }
+        (e, built)
+    };
+    let mut all = Vec::with_capacity(64);
+    let zero = private();
+    all.push(play(48_000.0));
+    println!("the first: {} KB, built in {:.1} ms", private() - zero, all[0].1);
+    for fs in [48_000.0, 96_000.0] {
+        let before = private();
+        all.extend((0..20).map(|_| play(fs)));
+        println!("each further one at {fs} Hz: {} KB, built in {:.1} ms", (private() - before) / 20, all[all.len() - 1].1);
+    }
+}
+
 /// Renders the editor for the README.
 /// `cargo test --release --lib screenshots -- --ignored`
 #[test]
