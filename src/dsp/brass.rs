@@ -129,7 +129,13 @@ impl Lip {
         b.leak = g.leak;
         b.growl = 0.85 * g.growl;
         b.voice = g.voice;
-        b.air = 0.35 * s.air;
+        // As much as there is between the harmonics of recorded notes, or
+        // less; nobody has heard the sousaphone's without the room it was in.
+        b.air = match m.horn {
+            Horn::Trumpet => 0.20 * s.air * s.air,
+            Horn::Trombone => 0.39 * s.air * s.air,
+            Horn::Sousaphone => 0.35 * s.air,
+        };
         b.edge *= s.edge;
         (b, start)
     }

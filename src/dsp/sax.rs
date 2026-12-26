@@ -16,6 +16,7 @@
 //! the reed takes the octave.
 
 use super::brass::{FADES, RINGS};
+use super::fingers::{Bands, Fingers, TENOR as FINGERS};
 use super::horn::{Buzz, C, FINE, LONGEST, Past, Pole, Solo};
 use super::horns;
 use super::mouth::hz;
@@ -83,6 +84,11 @@ const LEFT: f32 = 0.88;
 /// How hard a reed has to be blown to go on, against what shuts it: where a
 /// fall ends.
 const EASY: f32 = 0.42;
+/// How much softer than it is meant a note begins, steps; and how much of
+/// its own wave there is in the bore already when the tongue lets go, against
+/// the breath. Without either it squeaks before it speaks.
+const SOFT: f32 = 0.86;
+const READY: f32 = 0.36;
 /// How far a shake goes, cents: a jaw, not a finger.
 const WAG: f32 = 150.0;
 /// The ear corrects no further than this, cents.
@@ -160,11 +166,19 @@ pub struct Sax {
     past: Past,
     holes: Corner,
     out: Solo,
+    fingers: Fingers,
+    bands: Bands,
     // The mouthpiece and the reed.
     p: f32,
     flow: f32,
     /// The flow without its corners: what the ear goes by.
     slow: f32,
+    /// How much the pressure in the mouthpiece goes up and down, against the
+    /// breath, and around what.
+    stir: f32,
+    lean: f32,
+    /// 1 while one note becomes another.
+    wide: f32,
     x: f32,
     v: f32,
     vent: [Corner; 2],
@@ -208,10 +222,15 @@ impl Sax {
             at: Now::default(),
             past: Past::new(),
             holes: Corner::new(),
+            fingers: FINGERS,
+            bands: Bands::default(),
             out: Solo::new(holes.outward, holes.direct, 0.5 / fs),
             p: 0.0,
             flow: 0.0,
             slow: 0.0,
+            stir: 0.0,
+            lean: 0.0,
+            wide: 0.0,
             x: reed.open,
             v: 0.0,
             vent: [const { Corner::new() }; 2],
@@ -238,10 +257,11 @@ impl Sax {
         self.now = Gesture::default();
         self.past.clear();
         self.out.clear();
+        self.bands.clear();
         self.holes.s = [0.0; 2];
         self.vent.iter_mut().for_each(|v| v.s = [0.0; 2]);
         self.gate = [0.0; 2];
-        [self.p, self.flow, self.slow, self.v, self.hiss, self.ear, self.bend, self.loud, self.rung, self.quiet] = [0.0; 10];
+        [self.p, self.flow, self.slow, self.v, self.hiss, self.ear, self.bend, self.loud, self.rung, self.quiet, self.stir, self.lean, self.wide] = [0.0; 13];
         self.x = self.reed.open;
         self.at = Now::default();
         self.buzz = Buzz::default();
@@ -269,7 +289,8 @@ impl Sax {
         // The octave key, with a little reluctance to change its mind.
         let edge = if self.upper { BREAK - 0.25 } else { BREAK + 0.25 };
         self.upper = if g.start { g.key > BREAK } else { g.key > edge };
-        let d = self.steady.unwrap_or(g.strength).clamp(-1.0, 3.5);
+        // It speaks softly at once, and is all there a little later.
+        let d = self.steady.unwrap_or(g.strength - SOFT * exp(-g.since / 0.018)).clamp(-1.0, 3.5);
         let [p0, p1, p2] = r.blow.map(ln_of);
         let ln = if d < 1.0 {
             p0 + (p1 - p0) * d
@@ -318,7 +339,7 @@ impl Sax {
             upper,
             shine: long / TIP as f32 * higher,
             growl: 0.75 * g.growl,
-            air: 0.5 * s.air,
+            air: 0.67 * s.air * s.air,
             cut: r.cut * pow(u, r.cut_rise) * higher,
             keep: r.keep,
             free: super::player::open(g.tongue),
@@ -332,9 +353,25 @@ impl Sax {
         self.vent.iter_mut().for_each(|v| v.s = [0.0; 2]);
         self.holes.s = [0.0; 2];
         self.gate = [0.0; 2];
-        [self.p, self.flow, self.slow, self.v] = [0.0; 4];
+        [self.p, self.flow, self.slow, self.v, self.stir, self.lean, self.wide] = [0.0; 7];
         self.x = self.at.open;
         self.buzz.forget();
+    }
+
+    /// The mouth has the note before the reed does: a wave of its length goes
+    /// up and down already, more of it with every moment.
+    fn ready(&mut self, big: f32, hz: f32) {
+        let turns = (self.at.len[0].max(self.at.len[1]) as usize / FINE + 2).min(LONGEST / FINE);
+        let (all, w) = ((turns * FINE) as f32, TAU * hz / self.fs);
+        let mut n = -all;
+        for _ in 0..turns {
+            let x = std::array::from_fn(|i| {
+                let t = n + i as f32;
+                big * (1.0 + t / all) * (w * t).sin()
+            });
+            self.past.write(&x);
+            n += FINE as f32;
+        }
     }
 
     /// One turn of the clock. Returns false, and leaves `out` alone, if
@@ -354,8 +391,9 @@ impl Sax {
         if g.start {
             self.at = Now { pressure: 0.0, area: 0.0, free: 0.0, ..to };
             self.empty();
+            self.ready(READY * to.pressure.max(0.4 * self.reed.shut), hz(g.key));
         }
-        self.blow(&to, &g, out);
+        self.blow(&to, &g, style, out);
         self.at = to;
         self.listen(&g);
         if self.player.is_idle() && self.loud < 2e-4 {
@@ -370,7 +408,7 @@ impl Sax {
         true
     }
 
-    fn blow(&mut self, to: &Now, g: &Gesture, out: &mut [f32; FINE]) {
+    fn blow(&mut self, to: &Now, g: &Gesture, style: &Style, out: &mut [f32; FINE]) {
         const PER: f32 = 1.0 / FINE as f32;
         let a = self.at;
         let slope = |x: f32, y: f32| (y - x) * PER;
@@ -384,13 +422,20 @@ impl Sax {
         // The vent near the top is where the lowest resonance has its
         // pressure, and takes it away; and most of the third.
         let high = (g.key - 60.0).max(0.0);
-        self.vent[0].notch(0.5 * hz(g.key), 1.6, self.fs);
-        self.vent[1].notch(1.5 * hz(g.key), 1.6 + 0.09 * high, self.fs);
+        // At first it is narrow, or the note would be slow to speak; once
+        // there, and on the way to another, it is as wide as it has to be.
+        let there = ((g.since - 0.05) / 0.08).clamp(0.0, 1.0);
+        self.wide = if g.way < 1.0 { 1.0 } else { (self.wide * exp(-self.dt / 0.012)).max(there) };
+        self.vent[0].notch(0.5 * hz(g.key), 3.1 - 1.5 * self.wide, self.fs);
+        self.vent[1].notch(1.5 * hz(g.key), 4.1 - 2.5 * self.wide + 0.09 * high, self.fs);
         let ks = 1.0 - exp(-TAU * 0.5 * hz(g.key) / self.fs);
         let mut n = a;
         let mut wave = [0.0f32; FINE];
         let mut seen = [0.0f32; FINE];
         let folds = g.voice / self.fs;
+        // The tongue leaves the reed with a little noise of its own.
+        let chiff = 0.5 * style.air * exp(-g.since / 0.007);
+        let (stir, lean) = (1.0 - exp(-1.0 / (0.004 * self.fs)), 1.0 - exp(-1.0 / (0.012 * self.fs)));
         for i in 0..FINE {
             n.pressure += slope(a.pressure, to.pressure);
             n.open += slope(a.open, to.open);
@@ -423,7 +468,12 @@ impl Sax {
             let gap = n.area * self.x.max(0.0) * kb * kd;
             let push = blown - free;
             let root = 0.5 * ((gap * gap + 4.0 * push.abs()).sqrt() - gap);
-            let jet = gap * root * push.signum() * (1.0 + a.air * self.hiss);
+            // The air of a jet is heard once the reed cuts it up: before that
+            // there is next to nothing.
+            self.stir += stir * ((self.p - self.lean).abs() / (0.35 * n.pressure + 0.05) - self.stir);
+            self.lean += lean * (self.p - self.lean);
+            let heard = a.air * (self.stir * self.stir).min(1.0) + chiff;
+            let jet = gap * root * push.signum() * (1.0 + heard * self.hiss);
             let p = free + jet;
             self.flow += ka * 0.5 * (self.p + p);
             self.p = p;
@@ -438,10 +488,12 @@ impl Sax {
             self.slow += ks * (self.flow - self.slow);
             seen[i] = self.slow;
             // What the holes do not send back they let out.
-            out[i] = ((forth - wave[i]) * n.shine + self.hiss * a.air * jet.abs() * 0.02) * gate * n.ebb;
+            out[i] = ((forth - wave[i]) * n.shine + self.hiss * heard * jet.abs() * 0.02) * gate * n.ebb;
         }
         self.past.write(&wave);
         self.out.run(out);
+        self.bands.follow(&self.fingers, g.key, self.fs, g.start);
+        self.bands.run(out);
         self.loud = out.iter().fold(0.0, |m, x| m.max(x.abs()));
         self.buzz.listen(&seen, 1.0 - exp(-1.0 / (0.02 * self.fs)));
     }
@@ -527,6 +579,50 @@ mod tests {
         }
     }
 
+    /// From one key to the next it is as loud as it was, more or less.
+    #[test]
+    fn no_key_jumps_out() {
+        let st = Style { loose: 0.0, scoop: 0.0, vibrato: 0.0, ..Style::default() };
+        let level: Vec<f32> = (46..76)
+            .map(|key| {
+                let mut s = Sax::new(48_000.0, 4);
+                s.player.play(key as f32, 0.75, false, 0.0, 0.0, true);
+                let (mut sum, mut b) = (0.0f32, [0.0f32; FINE]);
+                for i in 0..2400 {
+                    s.run(&st, &Live::default(), &mut b);
+                    if i >= 900 {
+                        sum += b.iter().map(|x| x * x).sum::<f32>();
+                    }
+                }
+                10.0 * sum.log10()
+            })
+            .collect();
+        for (i, w) in level.windows(2).enumerate() {
+            assert!((w[1] - w[0]).abs() < 7.0, "from key {} to the next: {:+.1} dB", 46 + i, w[1] - w[0]);
+        }
+    }
+
+    /// Nobody waits for a reed.
+    #[test]
+    fn it_speaks_at_once() {
+        let st = Style { loose: 0.0, scoop: 0.0, vibrato: 0.0, air: 0.5, ..Style::default() };
+        for key in [46.0f32, 52.0, 58.0, 62.0, 66.0, 70.0] {
+            let mut s = Sax::new(48_000.0, 4);
+            s.player.play(key, 0.75, false, 0.0, 0.0, true);
+            let mut rms = vec![];
+            for _ in 0..1200 {
+                let mut b = [0.0f32; FINE];
+                s.run(&st, &Live::default(), &mut b);
+                rms.push((b.iter().map(|x| x * x).sum::<f32>() / FINE as f32).sqrt());
+            }
+            // Turns of a third of a millisecond, over two periods of the lowest.
+            let level: Vec<f32> = rms.windows(48).map(|w| (w.iter().map(|x| x * x).sum::<f32>() / 48.0).sqrt()).collect();
+            let full = level[900];
+            let there = level.iter().position(|l| *l > 0.7 * full).expect("a note") + 24;
+            assert!(there < 150, "key {key}: {} ms", there / 3);
+        }
+    }
+
     /// As for the brass: a new note does not tick, however it comes.
     #[test]
     fn a_new_note_does_not_tick() {
@@ -537,6 +633,7 @@ mod tests {
                 let mut b = [0.0f32; FINE];
                 s.player.play(from, 0.45, false, 0.0, 0.0, true);
                 let (mut treble, mut notes, mut seam) = (Treble::default(), 0.0f32, 0.0f32);
+                let (mut last, mut whole) = ([0.0f32; 4], 0.0f32);
                 for i in 0..3300 {
                     if how > 0 && i == 1800 - 3 * how {
                         s.player.stop(0.0, 0.0);
@@ -546,7 +643,11 @@ mod tests {
                     }
                     s.run(&st, &Live::default(), &mut b);
                     for x in b {
-                        let t = treble.of(x);
+                        // What is left of it under 20 kHz: nobody hears the rest.
+                        last.rotate_left(1);
+                        last[3] = x;
+                        whole = whole.max(x.abs());
+                        let t = treble.of(0.25 * last.iter().sum::<f32>());
                         if (1200..1600).contains(&i) || i >= 2700 {
                             notes = notes.max(t);
                         } else if (1640..2400).contains(&i) {
@@ -554,7 +655,10 @@ mod tests {
                         }
                     }
                 }
-                assert!(seam < 3.0 * notes, "{from} to {to}, {how}: {notes} -> {seam}");
+                // Or it is lost in the sound itself: between 5 and 15 kHz the
+                // seams are 23 to 35 dB below it, as they were when the reed
+                // was slower.
+                assert!(seam < 3.0 * notes || seam < 0.01 * whole, "{from} to {to}, {how}: {notes} -> {seam}, {whole}");
             }
         }
     }

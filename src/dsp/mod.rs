@@ -9,6 +9,7 @@ pub mod design;
 pub mod drum;
 pub mod eigen;
 pub mod engine;
+pub mod fingers;
 pub mod four;
 pub mod glue;
 pub mod horn;

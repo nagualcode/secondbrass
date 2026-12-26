@@ -213,9 +213,25 @@ mass of air at the narrow end, `u` the jet past the reed.
   that leaves the wave its shape; what is left over makes it brighter. Moving any
   one of the three alone lands in another register.
 
-It is the least exact of the horns: 5 dB per harmonic, and from the softer layer of
-the recording to the louder one its top octaves gain 3 to 8 dB less than the real
-one's do [MEASURED].
+- **No two fingerings are alike.** The cone has the same hole at every length; a real
+  one has other holes open for every key, some of them forked, and the first harmonics
+  of one note say little about those of the next. What recorded notes have over the
+  model, less what depends on frequency alone, is a table of sixteen harmonics for each
+  key, and narrow bands that ride on the harmonics apply it (`fingers.rs`). One more
+  number per key makes the note as loud as it was without [MEASURED].
+- **The reed speaks at once.** A bore at rest takes four or five periods to build a note
+  up, and may try another register first. So a note begins with a third of its own wave
+  in the bore already, a push on the breath of 14 ms, and vents that are narrower for the
+  first 50 ms [DESIGN].
+- **Air** is heard only once the reed cuts it up. A steady jet into the bore hissed
+  between the harmonics.
+
+It is still the least exact of the horns. Reed and cone alone are 5 dB off per harmonic
+after one curve, and from the softer layer of the recording to the louder one their top
+octaves gain 3 to 8 dB less than the real ones do. Note by note, with no curve taken out,
+the tenor of 0.1.0 was 8.5 dB off the recorded notes; with its fingerings it is 5.1
+[MEASURED]. The table was read from the same notes, so that says how well it is applied,
+not how well it was guessed.
 
 ## 8. The drums
 
@@ -342,7 +358,7 @@ every key at four strengths and writes down how long the tube has to be; the pla
 listens to the rest and corrects it. Held notes end within 2 cents of where they
 should be: E3 to C♯6 on the trumpet, B1 to D5 on the trombone, G1 to B♭3 on the
 sousaphone. Below that the sousaphone is off by up to 4. The tenor is within 2 from
-B♭2 up and within 6 at the bottom [MEASURED].
+B♭2 up, save a few keys within 4, and within 6 at the bottom [MEASURED].
 
 **On the right resonance.** Every key at eight strengths (the tenor: four), and slurs
 of fourteen sizes up to an octave from every other key, at two [MEASURED]:
@@ -361,9 +377,9 @@ blares half way, or the accent of a tongued note:
 | | How many | Median | 9 in 10 below | Worst |
 |---|---|---|---|---|
 | Slurs, brass | 538 | −1 to 0 | +2 | +12 |
-| Slurs, tenor | 274 | 0 | +3 | +6 |
+| Slurs, tenor | 408 | +1 | +6 | +11 |
 | Tongued on the heels of the last, brass | 282 | +2 to +3 | +8 to +13 | +21 |
-| The same, tenor | 274 | +1 | +3 | +6 |
+| The same, tenor | 408 | 0 | +5 | +12 |
 | 10 to 120 ms after the last has stopped, all four | 1704 | −8 to 0 | +7 | +11 |
 
 The same with every knob, wheel and pedal moved all the way at once, in the middle of a
@@ -386,7 +402,7 @@ other. How far the crest of the wave stands above its level depends on both, dB 
 | Trumpet, recorded → model | 7.7 → 8.2 | 8.7 → 8.7 | 8.8 → 11.2 |
 | Trombone | 8.6 → 9.5 | 11.2 → 12.2 | 16.0 → 15.7 |
 | Old tuba → sousaphone | 8.9 → 11.2 | 11.0 → 12.3 | 12.8 → 13.7 |
-| Tenor | | 6.4 → 6.9 | |
+| Tenor | | 6.4 → 7.1 | |
 
 The 16 dB of a loud trombone are its shock wave, and nobody had to ask for them.
 
@@ -402,7 +418,7 @@ over all notes, mf for the brass [MEASURED]:
 | Tuba, recorded | 1.9 | 0.26 | 0.19, 0.21, 0.39, 1.23 |
 | Sousaphone, model | 2.5 | 0.17 | 0.16, 0.18, 0.21, 0.33 |
 | Tenor, recorded | 0.7 | 0.11 | 0.08, 0.22, 0.51, 0.72 |
-| model | 0.8 | 0.09 | 0.08, 0.06, 0.20, 0.82 |
+| model | 0.7 | 0.06 | 0.07, 0.05, 0.16, 0.60 |
 
 **In the family.** Nineteen cepstral coefficients of every 46 ms, compared by their means
 and covariances (Fréchet distance). It says how often which colours occur, and nothing
@@ -411,7 +427,7 @@ about the music [MEASURED]:
 | Median distance to the nine concerts | Colour | How it moves, frame to frame |
 |---|---|---|
 | Each of the concerts, to the other eight | 4.4 to 7.4 | 0.9 to 1.2 |
-| *Dumaine Street Strut*, first preset | 4.8 | 1.7 |
+| *Dumaine Street Strut*, first preset | 4.7 | 1.7 |
 | the same, other presets of the whole band | 4.7 to 5.5 | 1.5 to 1.9 |
 | its snare alone; its trombones alone | 8; 10 | |
 
@@ -427,7 +443,26 @@ the fine detail changes less. Some of that is the tune, some the crowd, some our
 | Trumpet, B♭4 | 89 → 106 dB SPL | −41 → −8 dB |
 | Trombone, B3 | 80 → 102 dB SPL | −38 → −3 dB |
 | Sousaphone, B♭1 | 89 → 97 dB SPL | −6 → −4 dB |
-| Tenor, G♯3 | 78 → 95 dB SPL | −27 → −8 dB |
+| Tenor, G♯3 | 78 → 95 dB SPL | −27 → −8 dB; its fingering adds 2 |
+
+**Breath.** What lies between the harmonics of a held note against the harmonics, dB, in
+octaves from 200 Hz, with *Air* where it stands when the plug-in opens [MEASURED]:
+
+| | 200 | 400 | 800 | 1600 | 3200 | 6400 |
+|---|---|---|---|---|---|---|
+| Trumpet, recorded | | −44 | −39 | −34 | −29 | −17 |
+| 0.1.0 | | −37 | −33 | −27 | −15 | 0 |
+| now | | −52 | −48 | −42 | −30 | −14 |
+| Trombone, recorded | −42 | −34 | −30 | −25 | −18 | −8 |
+| 0.1.0 | −53 | −45 | −40 | −32 | −16 | 0 |
+| now | −61 | −55 | −50 | −42 | −26 | −8 |
+| Tenor, recorded | −33 | −41 | −34 | −30 | −22 | −18 |
+| 0.1.0 | −48 | −45 | −31 | −20 | −12 | −4 |
+| now | −54 | −51 | −37 | −29 | −19 | −12 |
+
+The treble decides, for down there a recording has its room in it as well. Up there
+0.1.0 had as much breath as note. The sousaphone stays as it was: the tuba at hand says
+nothing above the hiss of its room.
 
 **Beginnings**, from 10 % to 90 % of the level, medians in ms [MEASURED]:
 
@@ -436,6 +471,10 @@ the fine detail changes less. Some of that is the tune, some the crowd, some our
 | Trumpet, ff | 100 | 35 |
 | Trombone, ff | 217 | 41 |
 | Tuba, ff; an old tuba, short notes | 113; 70 | 30 |
+
+The tenor has 70 % of its level after 26 ms, nine notes in ten after 34; in 0.1.0 it was
+43 and 62, and one note in fourteen began in another register or with a squeak. None
+of 90 does now.
 
 Somebody who is asked for one long note lets it bloom. The model is quicker on
 purpose: that is not how people play at the head of a parade [DESIGN].
@@ -454,6 +493,9 @@ new sound from the old left next to nothing [MEASURED]:
 | One rounding instead of two where the processor can; two sections of the tube in one pass; logarithms and powers by polynomial, for the players' minds | −63 to −82 dB |
 | A shorter way from one sample to the next through cup and lips | −58 to −68 dB |
 | A throw of the dice for every horn. One throw cut in four had coloured the breath of the sousaphone, and that is now white | a different noise: that breath by 1 to 2 dB above 3 kHz, everything else within 0.1 |
+
+The tenor's fingerings came later and cost it half as much again: a tenor takes 0.7 %
+of a core of a rented Linux machine instead of 0.5, and the whole band is 5 % slower.
 
 ## 13. Sources
 
@@ -509,9 +551,9 @@ All have run out.
 
 | Recording | Licence | Used for |
 |---|---|---|
-| University of Iowa Musical Instrument Samples | free for any use | Trumpet and trombone: harmonics, levels, beginnings, peaks. With the tuba: how still a note is held |
+| University of Iowa Musical Instrument Samples | free for any use | Trumpet and trombone: harmonics, levels, beginnings, peaks, breath. With the tuba: how still a note is held |
 | Karoryfer *War Tuba* | CC0 | Sousaphone |
-| Versilian Community Sample Library | CC0 | Tenor, drums, cymbals |
+| Versilian Community Sample Library | CC0 | Tenor and its fingerings, drums, cymbals |
 | Concerts by the Rebirth Brass Band (1999, 2007, 2011, 2012), the Dirty Dozen Brass Band (1993), the Soul Rebels (2012), Corey Henry and the Treme Funktet (2015), Live Music Archive | shared for listening, with the bands' leave | Spectrum and colours of a whole band, bare strokes of the bass drum |
 
 ## 14. Tried and dropped
@@ -533,6 +575,9 @@ All have run out.
 - **A reed that only gets more breath.** Turned into the octave below or above at
   both ends of the keyboard.
 - **One vent for the tenor's upper register.** C4 to E4 had a second note in them.
+- **Narrow vents all the time.** Notes began better and were 3.5 dB brighter for good.
+- **Fingerings without a word on loudness.** Harmonics to order, and one key 8 dB up
+  beside another 11 dB down.
 - **Colours fitted before the bells were right at the bottom.** They hid the fault
   of [§3](#3-the-bell), and had to be found again without it.
 - **A cymbal with all its treble.** That is what the drummer hears. The concerts have

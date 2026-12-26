@@ -9,7 +9,8 @@ What exists, how sure we are of it, and what is missing. The evidence is in
 |---|---|---|
 | Trumpet, trombone: harmonics, pp to ff | 2.2 and 2.4 dB rms per harmonic, after one curve per horn | 24 recorded notes each, in a laboratory |
 | Sousaphone | 3.7 dB rms | 21 notes of an old tuba, not of a sousaphone |
-| Tenor | 5.0 dB rms; gains too little treble when played louder | 34 recorded notes |
+| Tenor | reed and cone 5.0 dB rms after one curve; with its fingerings 5.1 note by note, no curve; gains too little treble when played louder | 34 recorded notes, the same the fingerings were read from |
+| Breath | within 3 dB above 3 kHz on trumpet, less than the recorded one on trombone, up to 6 dB more on tenor | the same recordings |
 | Tuning, held notes | within 2 cents nearly everywhere, up to 6 at the bottom of tenor and sousaphone | equal temperament |
 | Slurs | 19 of 1652 end more than 15 cents off, by up to 28, nearly all at the bottom of the sousaphone | every other key, fourteen sizes, two strengths |
 | Cup and throat | two lumps; two resonances of the trumpet 40 cents off the bore they stand for | the bore itself |

@@ -439,7 +439,12 @@ impl Player {
         self.shake = 0.0;
         self.thrown = 0.0;
         self.since = 0.0;
-        self.accent = 0.42 * style.attack * (0.35 + 0.65 * vel);
+        // A reed is pushed a moment, at the very start (see `tick`).
+        self.accent = if self.manner.reed { 0.16 } else { 0.42 } * style.attack * (0.35 + 0.65 * vel);
+        if self.manner.reed {
+            // The breath waits behind the tongue.
+            self.breath = self.breath.max(style.attack);
+        }
         self.tongue = 0.0;
         self.state = State::Blowing;
     }
@@ -587,7 +592,7 @@ impl Player {
             way: self.way,
             cents,
             strength,
-            breath: self.breath * (1.0 + self.accent) * gate * (1.0 + self.manner.tremble[0] * puff),
+            breath: self.breath * (1.0 + self.accent + if self.manner.reed { 0.30 * exp(-self.since / 0.014) } else { 0.0 }) * gate * (1.0 + self.manner.tremble[0] * puff),
             tongue: self.tongue * tuck,
             ebb: self.ebb,
             shake: self.thrown,
