@@ -180,16 +180,16 @@ What each one models, and why with these values, is in [docs/ACOUSTICS.md](docs/
 
 ## 6. Speed and memory
 
-Times faster than real time on one core of the machines that GitHub lends, over five rehearsals, host at 48 kHz:
+Times faster than real time on one core of the machines that GitHub lends, over six rehearsals, the last one of 0.1.1, host at 48 kHz:
 
 | | Apple M1, a virtual one | Windows, x86_64 | Linux, x86_64 |
 |---|---|---|---|
-| Everybody: eight brass and a tenor, two drummers, the street | 19 to 23 | 20 to 22 | 21 to 32 |
-| As it comes: two trumpets, two trombones, tenor, sousaphone, drummers, the street | 21 to 24 | 22 to 23 | 22 to 34 |
-| One key held down | 29 to 36 | 30 to 32 | 30 to 46 |
+| Everybody: eight brass and a tenor, two drummers, the street | 19 to 24 | 20 to 32 | 21 to 32 |
+| As it comes: two trumpets, two trombones, tenor, sousaphone, drummers, the street | 21 to 26 | 22 to 35 | 22 to 34 |
+| One key held down | 29 to 36 | 30 to 46 | 30 to 46 |
 | Nobody plays | asleep | asleep | asleep |
 
-At 96 kHz it is up to 15 % less. Of one core of that M1, trumpets, trombones and sousaphone take about 1 % each, the drummers 1.2 %, the street 0.6 % and the tenor, by what the change cost on Linux, about 0.9 %. Rented machines are not alike, as the last column says: compare two versions on one machine.
+At 96 kHz it is up to 15 % less. Of one core of that M1, trumpets, trombones and sousaphone take about 1 % each, the drummers 1.2 %, tenor and street 0.6 % each. On one and the same Linux machine 0.1.1 is 5 % slower than 0.1.0, for the tenor's fingerings. Rented machines are not alike, as the last column says: compare two versions on one machine.
 
 0.8 MB of memory per instance and 1.2 MB more for the first, which is ready after 20 ms and the next ones after half a millisecond. The editor lays out a frame in 1 ms.
 
