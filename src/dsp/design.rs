@@ -130,11 +130,14 @@ pub struct Spot {
     pub line: f64,
 }
 
-/// Coated polyester (0.25 mm), the thicker of the two with felt taped
-/// inside; thin snare-side film.
-pub const COATED: Head = Head { sigma: 0.36, stretch: 1.05e6, loss: Loss { b1: 1.8, b2: 0.009, b3: 5.0e-7 } };
-pub const DAMPED: Head = Head { sigma: 0.40, stretch: 1.05e6, loss: Loss { b1: 2.6, b2: 0.016, b3: 1.0e-6 } };
-pub const FILM: Head = Head { sigma: 0.11, stretch: 0.35e6, loss: Loss { b1: 3.0, b2: 0.004, b3: 4.0e-7 } };
+/// Coated polyester (0.25 mm): the two heads of the bass drum, which is let
+/// ring for three seconds, the struck one with felt on it that the overtones
+/// feel; then the snare's, and the thin film under it, which the wires do
+/// not let ring.
+pub const COATED: Head = Head { sigma: 0.36, stretch: 1.05e6, loss: Loss { b1: 0.7, b2: 0.015, b3: 5.0e-7 } };
+pub const FELTED: Head = Head { sigma: 0.40, stretch: 3.0e6, loss: Loss { b1: 0.7, b2: 0.024, b3: 1.0e-6 } };
+pub const TIGHT: Head = Head { sigma: 0.36, stretch: 1.05e6, loss: Loss { b1: 4.0, b2: 0.010, b3: 5.0e-7 } };
+pub const FILM: Head = Head { sigma: 0.11, stretch: 0.35e6, loss: Loss { b1: 56.0, b2: 0.0045, b3: 4.0e-7 } };
 
 const INCH: f64 = 0.0254;
 
@@ -142,20 +145,20 @@ const INCH: f64 = 0.0254;
 pub fn spec(kind: Kind) -> DrumSpec {
     let two = |inches: f64, depth: f64, upper: Head, lower: Head, ratio: f64, pitch: f64, air_loss: f64| DrumSpec { radius: 0.5 * inches * INCH, upper, body: Body::TwoHeads { depth, lower, ratio }, pitch, head_alone: false, air_loss };
     match kind {
-        Kind::Bass => two(24.0, 0.33, DAMPED, COATED, 1.08, 70.0, 15.0),
-        _ => two(14.0, 0.14, COATED, FILM, 0.60, 212.0, 13.0),
+        Kind::Bass => two(24.0, 0.33, FELTED, COATED, 1.40, 70.0, 4.0),
+        _ => two(14.0, 0.14, TIGHT, FILM, 0.60, 236.0, 5.5),
     }
 }
 
-/// What the physics leaves out (a microphone, its distance, the players'
-/// bodies, a street), dB at [`COLOUR_HZ`]: found by comparing the engine's
-/// own strokes with recorded ones (docs/ACOUSTICS.md, §8).
-const COLOUR_HZ: [f64; 10] = [60.0, 120.0, 250.0, 500.0, 1000.0, 1800.0, 3000.0, 5000.0, 8000.0, 11000.0];
+/// What the physics leaves out (a microphone and where it stands, the
+/// players' bodies), dB at [`COLOUR_HZ`]: found by comparing the engine's own
+/// strokes with those of a band on record (docs/ACOUSTICS.md, §8).
+const COLOUR_HZ: [f64; 10] = [60.0, 110.0, 150.0, 250.0, 500.0, 1000.0, 1800.0, 3000.0, 5000.0, 9000.0];
 
 fn colour(kind: Kind) -> [f64; 10] {
     match kind {
-        Kind::Bass => [-2.5, -2.4, -4.6, -2.4, -2.5, -1.6, -4.3, -10.3, -14.3, -14.3],
-        Kind::Snare => [1.0, 0.9, 0.0, -7.6, -12.0, -7.7, -7.6, -5.6, -2.6, -0.9],
+        Kind::Bass => [-2.5, -2.0, -11.0, -17.0, -18.0, -2.5, -2.0, -1.5, -2.0, -15.0],
+        Kind::Snare => [-12.0, -12.0, -12.0, -10.9, -8.0, -8.2, 4.2, 2.7, -2.3, -3.0],
         Kind::Cymbal | Kind::Cowbell => [0.0; 10],
     }
 }
@@ -190,11 +193,12 @@ fn shell(kind: Kind) -> (f64, f64, f64) {
 
 /// Level of the drawn modes against the far field of a baffled head. A slow
 /// membrane is a poor radiator up there; what is heard comes through the
-/// hoop, the near field and the stick. Set on recorded strokes.
-fn brilliance(kind: Kind) -> f64 {
+/// hoop, the near field and the stick. Set on recorded strokes: the struck
+/// head, and the one under it.
+fn brilliance(kind: Kind) -> [f64; 2] {
     match kind {
-        Kind::Snare => 6.0,
-        _ => 16.0,
+        Kind::Snare => [26.0, 3.0],
+        _ => [16.0, 0.7],
     }
 }
 
@@ -307,7 +311,7 @@ impl Design {
                 let sign = if rng.uniform() < 0.5 { -1.0 } else { 1.0 };
                 let axis = rng.uniform() * TAU;
                 let toward = if m == 0 { 1.0 } else { (m as f64 * axis).cos().abs().max(0.25) };
-                let far = sign * baffle * RHO * a * a * h * toward * if part == Part::Under { 0.7 } else { brilliance(kind) };
+                let far = sign * baffle * RHO * a * a * h * toward * brilliance(kind)[usize::from(part == Part::Under)];
                 // Radiation loss of an edge-radiating mode.
                 let res = acoustics::air_load(m, z.min(60.0), ka.min(55.0)).1;
                 let alpha_out = EDGE_LOSS * RHO * C * baffle * res / mass;

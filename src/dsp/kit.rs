@@ -6,9 +6,8 @@
 use super::bank::RUN;
 use super::design::{Kind, designs};
 use super::drum::{Blow, Drum, Person, Setup};
-use super::rng::Rng;
+use super::people::People;
 use super::strike;
-use std::f32::consts::TAU;
 
 /// What can be asked of them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,6 +30,8 @@ pub enum Stroke {
     Crash,
     Dome,
     Cowbell,
+    /// With the hand on it.
+    Stopped,
     Tambourine,
     Clap,
 }
@@ -44,7 +45,7 @@ impl Stroke {
             match key {
                 27 => Ting,
                 26 => Snare,
-                25 => Choke,
+                25 => Clap,
                 24 => Bass,
                 23 => Dead,
                 22 => Shot,
@@ -52,8 +53,9 @@ impl Stroke {
                 20 => Side,
                 19 => Cowbell,
                 18 => Crash,
-                17 => Clap,
+                17 => Choke,
                 16 => Tambourine,
+                15 => Stopped,
                 _ => return None,
             }
         } else {
@@ -71,7 +73,8 @@ impl Stroke {
                 49 | 52 | 55 | 57 => Crash,
                 53 => Dome,
                 54 => Tambourine,
-                56 => Cowbell,
+                56 | 67 => Cowbell,
+                68 => Stopped,
                 _ => return None,
             }
         })
@@ -86,8 +89,8 @@ pub struct Hit {
 }
 
 /// What is heard from a place of its own: bass drum, snare, cymbal, cowbell,
-/// and the people behind.
-pub const PIECES: usize = 5;
+/// and the people behind, left and right.
+pub const PIECES: usize = 6;
 const HEARD: [Kind; 4] = [Kind::Bass, Kind::Snare, Kind::Cymbal, Kind::Cowbell];
 const PEOPLE: usize = 4;
 
@@ -102,11 +105,14 @@ pub struct Tone {
     pub wires: f32,
     /// How long the cymbal is let ring, against as built.
     pub ring: f32,
+    /// How many clap, and how far from each other in time.
+    pub claps: usize,
+    pub loose: f32,
 }
 
 impl Default for Tone {
     fn default() -> Self {
-        Self { bass: 0.0, snare: 0.0, muffle: 0.35, wires: 0.45, ring: 1.0 }
+        Self { bass: 0.0, snare: 0.0, muffle: 0.10, wires: 0.50, ring: 1.0, claps: 8, loose: 0.35 }
     }
 }
 
@@ -114,9 +120,8 @@ impl Default for Tone {
 fn setup(kind: Kind, t: &Tone) -> Setup {
     let s = Setup { air: 1.0, ..Setup::default() };
     match kind {
-        // With the default pillow a stroke falls 10 dB in 130 ms and 20 in 270,
-        // like the bare ones in recorded concerts.
-        Kind::Bass => Setup { tune: t.bass, ring: (1.0 - t.muffle).powi(2) + 0.10, ..s },
+        // From three seconds, as built, to a thud of a fifth of one.
+        Kind::Bass => Setup { tune: t.bass, ring: (1.0 - t.muffle).powi(2) + 0.06, ..s },
         Kind::Snare => Setup { tune: t.snare, wires: t.wires, ..s },
         Kind::Cymbal => Setup { ring: t.ring, ..s },
         Kind::Cowbell => s,
@@ -135,19 +140,24 @@ pub struct Kit {
 }
 
 /// A drum that is tuned while it rings is another drum from one sample to
-/// the next. The difference is let go in a few milliseconds.
+/// the next. The difference, and that between where the two are going, is let
+/// go in a few milliseconds.
 #[derive(Clone, Copy, Default)]
 struct Mend {
-    /// The last sample there was.
+    /// The last sample there was, and what each of those before it was up on
+    /// the one before.
     last: f32,
+    rise: f32,
     torn: bool,
     gap: [f32; 2],
 }
 
 impl Mend {
     fn run(&mut self, x: &mut [f32], [keep, give]: [f32; 2]) {
+        let rise = |x: &[f32]| (x[x.len() - 1] - x[0]) / (x.len() - 1).max(1) as f32;
         if std::mem::take(&mut self.torn) {
-            self.gap = [self.last - x[0], 0.0];
+            let turn = (rise(x) - self.rise) / give;
+            self.gap = [self.last + self.rise - x[0] - turn, turn];
         }
         if self.gap[0].abs() + self.gap[1].abs() > 1e-6 {
             for x in x.iter_mut() {
@@ -156,6 +166,7 @@ impl Mend {
             }
         }
         self.last = x[x.len() - 1];
+        self.rise = rise(x);
     }
 }
 
@@ -202,8 +213,9 @@ impl Kit {
             Crash => (Kind::Cymbal, How::Accent),
             Dome => (Kind::Cymbal, How::Rim),
             Cowbell => (Kind::Cowbell, How::Open),
+            Stopped => (Kind::Cowbell, How::Muted),
             Tambourine => return self.people.shake(h.velocity),
-            Clap => return self.people.clap(h.velocity),
+            Clap => return self.people.clap(h.velocity, self.tone.claps, self.tone.loose, wait),
         };
         self.drums[kind as usize].hit(Blow { stroke, velocity: h.velocity, wait });
     }
@@ -236,163 +248,15 @@ impl Kit {
             }
         }
         if !self.people.is_idle() {
-            self.people.run(&mut out[PEOPLE][..n]);
-            on[PEOPLE] = true;
+            let [l, r] = &mut out[PEOPLE..] else { unreachable!("two sides") };
+            self.people.run(&mut [&mut l[..n], &mut r[..n]]);
+            on[PEOPLE..].fill(true);
         }
         for (i, on) in on.iter().enumerate() {
             let top = if *on { out[i][..n].iter().fold(0.0f32, |m, x| m.max(x.abs())) } else { 0.0 };
             self.loud[i] = self.loud[i].max(top);
         }
         on
-    }
-}
-
-const HANDS: usize = 8;
-
-/// A resonance of two poles for something small.
-#[derive(Clone, Copy, Default)]
-struct Ring {
-    a: [f32; 2],
-    g: f32,
-    y: [f32; 2],
-}
-
-impl Ring {
-    fn new(hz: f32, secs: f32, g: f32, fs: f32) -> Self {
-        let r = (-6.9 / (secs * fs)).exp();
-        let w = TAU * hz / fs;
-        Self { a: [2.0 * r * w.cos(), -r * r], g: g * w.sin(), y: [0.0; 2] }
-    }
-
-    #[inline(always)]
-    fn run(&mut self, x: f32) -> f32 {
-        let y = self.g * x + self.a[0] * self.y[0] + self.a[1] * self.y[1];
-        self.y = [y, self.y[0]];
-        y
-    }
-}
-
-/// One pair of hands: when, how hard, and the hollow between the palms.
-#[derive(Clone, Copy)]
-struct Pair {
-    wait: f32,
-    amp: f32,
-    keep: f32,
-    hollow: Ring,
-    late: f32,
-}
-
-/// The second line. Collisions of small things, each a click, many at a
-/// time and never when expected (after Cook's stochastic shakers).
-struct People {
-    fs: f32,
-    rng: Rng,
-    dice: u32,
-    pairs: [Pair; HANDS],
-    /// Swing left in the tambourine, and its jingles and frame.
-    swing: f32,
-    slow: f32,
-    hiss: f32,
-    thump: f32,
-    jingles: [Ring; 6],
-    frame: [Ring; 2],
-    left: f32,
-}
-
-impl People {
-    fn new(fs: f64, seed: u64) -> Self {
-        let fs = fs as f32;
-        let mut rng = Rng::new(seed ^ 0xC1A9);
-        let pairs = std::array::from_fn(|i| {
-            let hz = 950.0 * 3.4f32.powf(rng.uniform() as f32);
-            Pair { wait: -1.0, amp: 0.0, keep: (-1.0 / (fs * (0.0016 + 0.0022 * rng.uniform() as f32))).exp(), hollow: Ring::new(hz, 0.016 + 0.014 * rng.uniform() as f32, 0.9, fs), late: if i == 0 { 0.0 } else { 0.004 + 0.022 * rng.uniform() as f32 } }
-        });
-        let jingles = [(4350.0, 0.10, 0.8), (5620.0, 0.12, 1.0), (7150.0, 0.11, 1.0), (8490.0, 0.09, 0.9), (10_300.0, 0.07, 0.8), (12_600.0, 0.05, 0.6)].map(|(hz, s, g)| Ring::new(hz, s, g, fs));
-        Self { fs, rng, dice: seed as u32 | 1, pairs, swing: 0.0, slow: (-1.0 / (0.060 * fs)).exp(), hiss: 0.0, thump: 0.0, jingles, frame: [Ring::new(265.0, 0.05, 1.0, fs), Ring::new(610.0, 0.035, 0.7, fs)], left: 0.0 }
-    }
-
-    fn silence(&mut self) {
-        for p in &mut self.pairs {
-            p.wait = -1.0;
-            p.amp = 0.0;
-            p.hollow.y = [0.0; 2];
-        }
-        for r in self.jingles.iter_mut().chain(&mut self.frame) {
-            r.y = [0.0; 2];
-        }
-        self.swing = 0.0;
-        self.thump = 0.0;
-        self.left = 0.0;
-    }
-
-    fn is_idle(&self) -> bool {
-        self.left <= 0.0
-    }
-
-    fn clap(&mut self, v: f32) {
-        self.left = 0.35;
-        for p in &mut self.pairs {
-            p.wait = p.late * (0.7 + 0.6 * self.rng.uniform() as f32) * self.fs;
-        }
-        // Those still clapping from last time clap again; so be it.
-        let g = 5.0 * v.powf(1.4);
-        for p in &mut self.pairs {
-            p.amp = -g * (0.6 + 0.4 * self.rng.uniform() as f32);
-        }
-    }
-
-    fn shake(&mut self, v: f32) {
-        self.left = 0.6;
-        self.swing = (self.swing * self.swing + v.powf(2.4)).sqrt();
-        self.thump = v.powf(1.5);
-    }
-
-    fn run(&mut self, out: &mut [f32]) {
-        let mut dice = self.dice;
-        let mut roll = move || {
-            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (dice >> 8) as f32 * (1.0 / 8_388_608.0) - 1.0
-        };
-        for o in out.iter_mut() {
-            let mut y = 0.0;
-            for p in &mut self.pairs {
-                if p.wait >= 0.0 {
-                    p.wait -= 1.0;
-                    if p.wait < 0.0 {
-                        p.amp = p.amp.abs();
-                    }
-                }
-                let x = if p.amp > 1e-5 {
-                    p.amp *= p.keep;
-                    p.amp * roll()
-                } else {
-                    0.0
-                };
-                y += p.hollow.run(x) + 0.35 * x;
-            }
-            // Jingles: the more swing, the more of them meet, the harder.
-            let mut hit = 0.0;
-            if self.swing > 1e-4 {
-                self.swing *= self.slow;
-                let r = roll();
-                if r > 0.90 {
-                    hit = self.swing * (r - 0.95) * 20.0;
-                }
-            }
-            self.hiss += 0.7 * (hit - self.hiss);
-            let mut j = 0.0;
-            for r in &mut self.jingles {
-                j += r.run(hit - self.hiss);
-            }
-            let knock = std::mem::take(&mut self.thump);
-            let f = self.frame[0].run(knock) + self.frame[1].run(knock);
-            *o = y + 0.9 * j + 2.0 * f;
-        }
-        self.dice = self.dice.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
-        self.left -= out.len() as f32 / self.fs;
-        if self.left <= 0.0 {
-            self.silence();
-        }
     }
 }
 
@@ -403,7 +267,7 @@ mod tests {
     #[test]
     fn everything_sounds_and_everything_ends() {
         use Stroke::*;
-        for s in [Bass, Dead, Hoop, Snare, Shot, Side, Roll, Ting, Choke, Crash, Dome, Cowbell, Tambourine, Clap] {
+        for s in [Bass, Dead, Hoop, Snare, Shot, Side, Roll, Ting, Choke, Crash, Dome, Cowbell, Stopped, Tambourine, Clap] {
             let mut k = Kit::new(48_000.0, 3);
             k.hit(Hit { stroke: s, velocity: 0.8 }, 5);
             let mut out = [[0.0f32; RUN]; PIECES];

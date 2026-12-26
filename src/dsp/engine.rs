@@ -10,7 +10,7 @@
 use super::band::{Band, ROLES, Role, Rules, SEATS, SOUSA, TENOR, TRUMPETS};
 use super::bank::RUN;
 use super::four::F4;
-use super::glue::{Glue, ceiling};
+use super::glue::Glue;
 use super::horn::{FINE, LANES};
 use super::kit::{Kit, PIECES, Stroke, Tone};
 use super::player::{Mood, Style};
@@ -22,7 +22,7 @@ pub const TURN: usize = FINE / 2;
 /// Full scale, Pa at one metre from everybody.
 const FULL: f32 = 36.0;
 /// Sections as the mixer has them.
-pub const SECTIONS: usize = 7;
+pub const SECTIONS: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
@@ -34,9 +34,10 @@ pub enum Part {
     Snare = 4,
     Bass = 5,
     Cymbal = 6,
+    Claps = 7,
 }
 
-pub const PARTS: [Part; SECTIONS] = [Part::Trumpets, Part::Trombones, Part::Tenor, Part::Sousaphone, Part::Snare, Part::Bass, Part::Cymbal];
+pub const PARTS: [Part; SECTIONS] = [Part::Trumpets, Part::Trombones, Part::Tenor, Part::Sousaphone, Part::Snare, Part::Bass, Part::Cymbal, Part::Claps];
 
 /// The section of a seat.
 pub const fn part_of(seat: usize) -> Part {
@@ -71,14 +72,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { rules: Rules::default(), style: Style::default(), tone: Tone::default(), level: [1.0; SECTIONS], pan: [0.45, -0.45, 0.15, -0.12, 0.25, 0.0, -0.05], aim: 0.25, far: 0.3, place: Place::Street, room: 0.5, glue: 0.3, gain: 1.0 }
+        Self { rules: Rules::default(), style: Style::default(), tone: Tone::default(), level: [1.0; SECTIONS], pan: [0.45, -0.45, 0.15, -0.12, 0.25, 0.0, -0.05, 0.0], aim: 0.25, far: 0.3, place: Place::Street, room: 0.5, glue: 0.3, gain: 1.0 }
     }
 }
 
 /// How the band's sections stand against each other when every fader is in
-/// the middle: set so that a tune comes out with the spectrum of the
-/// recorded concerts (docs/ACOUSTICS.md, §10).
-const BALANCE: [f32; SECTIONS] = [0.50, 0.64, 1.10, 1.90, 0.48, 1.6, 0.5];
+/// the middle: a stroke against a note, a note against another, as they are
+/// on a record (docs/ACOUSTICS.md, §10).
+const BALANCE: [f32; SECTIONS] = [0.44, 0.33, 0.95, 1.51, 1.11, 2.25, 0.475, 1.05];
 
 /// Nothing on the panel jumps: this much of the way in every turn.
 const WALK: f32 = 0.02;
@@ -167,7 +168,8 @@ pub struct Engine {
     space: Space,
     glue: Glue,
     room: f32,
-    gain: f32,
+    /// Before the machines at the end, and after them.
+    gain: [f32; 2],
     /// Where the bells point, and how much the compressor does, on their way
     /// to what is set.
     away: f32,
@@ -202,7 +204,7 @@ impl Engine {
             space: Space::new(fs),
             glue: Glue::new(fs),
             room: 0.0,
-            gain: 1.0,
+            gain: [1.0; 2],
             away: 0.0,
             lean: 0.0,
             mood: Mood::default(),
@@ -265,11 +267,12 @@ impl Engine {
         }
     }
 
-    /// The room, and the last gain.
-    fn faders(&self) -> (f32, f32) {
+    /// The room, and the last gain: more of it goes into the machines at the
+    /// end, less is taken off what they have made, which stays what it was.
+    fn faders(&self) -> (f32, [f32; 2]) {
         let s = &self.set;
         // Further off there is less of them and more of everything else.
-        (s.room * 1.15 * (0.30 + 1.15 * s.far), s.gain / FULL)
+        (s.room * 1.15 * (0.30 + 1.15 * s.far), [s.gain.max(1.0) / FULL, s.gain.min(1.0)])
     }
 
     /// Everybody's share of the four lines.
@@ -293,7 +296,9 @@ impl Engine {
                     1 => (Part::Snare, 0.0),
                     2 => (Part::Cymbal, 0.0),
                     3 => (Part::Snare, 0.08),
-                    _ => (Part::Snare, -0.35),
+                    // On either side of the street.
+                    4 => (Part::Claps, -0.85),
+                    _ => (Part::Claps, 0.85),
                 }
             };
             let p = part as usize;
@@ -302,9 +307,11 @@ impl Engine {
             let t = 0.25 * std::f32::consts::PI * (1.0 + pan);
             let (l, r) = (t.cos(), t.sin());
             // The place hears everybody from about the same distance, and
-            // hears less of where they stand.
+            // hears less of where they stand. The band has a microphone in
+            // front of it; whoever claps has not.
             let (wl, wr) = (0.5 * l + 0.354, 0.5 * r + 0.354);
-            self.stands[i].to = F4::new([g * direct * l, g * direct * r, g * wl, g * wr]);
+            let away = if part == Part::Claps { 2.5 * g } else { g };
+            self.stands[i].to = F4::new([g * direct * l, g * direct * r, away * wl, away * wr]);
         }
     }
 
@@ -506,12 +513,14 @@ impl Engine {
         }
         self.room += WALK * (room - self.room);
         let was = self.gain;
-        self.gain += WALK * (gain - self.gain);
-        let step = (self.gain - was) / TURN as f32;
+        let step: [f32; 2] = std::array::from_fn(|i| {
+            self.gain[i] += WALK * (gain[i] - self.gain[i]);
+            (self.gain[i] - was[i]) / TURN as f32
+        });
         let mut send = [[0.0f32; TURN]; 2];
         let [l, r] = &mut self.out;
         for (i, y) in four.iter().enumerate() {
-            let g = was + step * (i + 1) as f32;
+            let g = was[0] + step[0] * (i + 1) as f32;
             let y = (*y * F4::splat(g)).array();
             l[i] = y[0];
             r[i] = y[1];
@@ -522,8 +531,10 @@ impl Engine {
         self.space.run([a, b], l, r, self.room, since);
         self.lean += WALK * (self.set.glue - self.lean);
         self.glue.run(l, r, self.lean);
-        for x in l.iter_mut().chain(r.iter_mut()) {
-            *x = ceiling(*x);
+        for (i, (l, r)) in l.iter_mut().zip(r.iter_mut()).enumerate() {
+            let g = was[1] + step[1] * (i + 1) as f32;
+            *l *= g;
+            *r *= g;
         }
     }
 

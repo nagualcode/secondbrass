@@ -54,19 +54,15 @@ PITCH = dict(trumpet=116.54, trombone=58.27, sousaphone=29.135)
 ORDER = dict(trumpet=(16, 14, 1900.), trombone=(14, 14, 1300.), sousaphone=(12, 14, 650.))
 # What a microphone in front of the bell hears against the average over all
 # directions, and what the model has wrong, dB: one curve per horn for all
-# notes and strengths, found with the mouths (docs/ACOUSTICS.md, §6). The last
-# two nodes lie where the recordings end in noise and are held back by hand.
-NODES = np.array([50, 110, 220, 440, 880, 1700, 3300, 6000, 10000, 16000.])
+# notes and strengths, found with the mouths (docs/ACOUSTICS.md, §6) and then
+# set on the partials of a band on record (§10). Beyond the last partials
+# that could be told from the cymbal the curves are held back by hand.
+NODES = np.array([50, 110, 156, 220, 440, 880, 1700, 3300, 6000, 10000, 16000.])
 COLOUR = dict(
-    trumpet=np.array([0.0, -0.8, -12.0, -7.6, -1.0, 5.7, 2.6, -0.3, -0.5, -4.0]),
-    trombone=np.array([-0.6, -3.6, -6.3, -6.0, -3.1, -1.2, 2.5, 6.4, 5.0, -2.0]),
-    sousaphone=np.array([-1.9, -0.6, -3.7, 1.7, 0.0, 0.4, -1.5, 1.0, 0.0, -4.0]),
-    tenor=np.array([-0.2, -7.7, -11.1, -3.8, -10.1, 0.3, 7.3, 10.1, 8.0, -1.0]))
-
-# What a concert does to it on top: a microphone clipped to a bell hears more
-# of the bottom than one across the room. Set by comparing the whole band with
-# recorded concerts (§10).
-CONCERT = dict(sousaphone=np.array([6.5, 3.5, -4.0, -2.0, -1.0, 0, 0, 0, 0, 0]))
+    trumpet=np.array([0.0, -0.8, -4.9, -9.0, -3.1, -5.8, -3.2, 1.2, 0.6, 4.6, 1.5]),
+    trombone=np.array([0.3, -1.6, -5.5, -6.0, -3.8, -2.6, -1.2, 1.8, -0.5, 4.0, 1.5]),
+    sousaphone=np.array([6.5, 9.4, -5.0, -5.7, -1.8, -22.0, -21.0, -17.0, -17.0, -18.0, -22.0]),
+    tenor=np.array([-0.2, -7.7, -9.4, -11.1, -3.8, -10.1, 0.3, 7.3, 10.1, 8.0, -1.0]))
 
 # ---------------------------------------------------------------------------
 # Bores
@@ -175,7 +171,7 @@ def start(n, lo, hi):
 # ---------------------------------------------------------------------------
 def colour(name, w):
     """The curve of COLOUR with the phase of a filter that has it."""
-    n = 1 << 15; f = np.fft.rfftfreq(n, 1 / 96000.); lf = np.log(np.clip(f, NODES[0], NODES[-1])); g = np.interp(lf, np.log(NODES), COLOUR[name] + CONCERT.get(name, 0))
+    n = 1 << 15; f = np.fft.rfftfreq(n, 1 / 96000.); lf = np.log(np.clip(f, NODES[0], NODES[-1])); g = np.interp(lf, np.log(NODES), COLOUR[name])
     g = np.convolve(np.pad(g, 6, 'edge'), np.hanning(13) / np.hanning(13).sum(), 'valid') * np.log(10) / 20; c = np.fft.irfft(g); c[1:n // 2] *= 2; c[n // 2 + 1:] = 0
     H = np.fft.rfft(c); fw = w / (2 * np.pi); return np.exp(np.interp(fw, f, H.real) + 1j * np.interp(fw, f, H.imag))
 
@@ -272,7 +268,7 @@ if __name__ == '__main__':
     if what == 'peaks': show()
     elif what == 'shape': shape()
     else:
-        if what == 'bare': COLOUR, CONCERT = {k: 0 * v for k, v in COLOUR.items()}, {}
+        if what == 'bare': COLOUR = {k: 0 * v for k, v in COLOUR.items()}
         out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'dsp', 'horns.rs')
         s = '//! Written by tools/bore.py: three horns, from their bores, and the holes of\n//! the tenor. Do not edit.\n\nuse super::horn::HornSpec;\nuse super::sax::HoleSpec;\n\n' + '\n'.join(rust(table(n)) for n in horns())
         p, c, d = holes(); s += '\npub static TENOR: HoleSpec = HoleSpec {\n    outward: &[\n%s,\n    ],\n    direct: %s,\n};\n' % (poles((p, c)), num(d))

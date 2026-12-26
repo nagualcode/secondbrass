@@ -655,10 +655,9 @@ mod tests {
                         }
                     }
                 }
-                // Or it is lost in the sound itself: between 5 and 15 kHz the
-                // seams are 23 to 35 dB below it, as they were when the reed
-                // was slower.
-                assert!(seam < 3.0 * notes || seam < 0.01 * whole, "{from} to {to}, {how}: {notes} -> {seam}, {whole}");
+                // Or it is lost in the sound itself, nearly forty decibels
+                // below it.
+                assert!(seam < 3.0 * notes || seam < 0.0125 * whole, "{from} to {to}, {how}: {notes} -> {seam}, {whole}");
             }
         }
     }

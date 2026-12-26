@@ -27,7 +27,7 @@ Contents: [1 The band](#1-the-band) · [2 The tube](#2-the-tube) ·
 [3 The bell](#3-the-bell) · [4 The lips](#4-the-lips) ·
 [5 The loud wave](#5-the-loud-wave) · [6 Finding the mouths](#6-finding-the-mouths) ·
 [7 The tenor](#7-the-tenor) · [8 The drums](#8-the-drums) ·
-[9 The players](#9-the-players) · [10 The street and the balance](#10-the-street-and-the-balance) ·
+[9 The players](#9-the-players) · [10 The place, the balance and a record](#10-the-place-the-balance-and-a-record) ·
 [11 Checks](#11-checks) · [12 What it costs](#12-what-it-costs) ·
 [13 Sources](#13-sources) · [14 Tried and dropped](#14-tried-and-dropped)
 
@@ -36,8 +36,9 @@ Contents: [1 The band](#1-the-band) · [2 The tube](#2-the-tube) ·
 A present-day New Orleans brass band is eight to ten people: two or three trumpets,
 two or three trombones, a tenor saxophone, a sousaphone, a snare drum and a bass
 drum. The published stage plot of one of them lists two trumpets, two trombones,
-tenor, sousaphone, bass drum and snare; that is the line-up a new instance starts
-with [ART]. The bass drummer has a cymbal on top of the drum and plays it with the
+tenor, sousaphone, bass drum and snare, and those go out into the street in most of the
+presets. In a studio the same band is three trumpets and four trombones, and that is what a new
+instance starts with [ART]. The bass drummer has a cymbal on top of the drum and plays it with the
 other hand and a screwdriver; before that it was a coat hanger [ART].
 
 ## 2. The tube
@@ -101,7 +102,8 @@ no test had [MEASURED].
 What a microphone in front of the bell hears is not the average over all
 directions, and the rest of the model has its own faults. Ten numbers per horn,
 dB at ten frequencies, the same for every note and every strength, stand for all
-of that (`COLOUR` in `tools/bore.py`) [MEASURED, [§6](#6-finding-the-mouths)].
+of that (`COLOUR` in `tools/bore.py`) [MEASURED, [§6](#6-finding-the-mouths) and
+[§10](#10-the-place-the-balance-and-a-record)].
 
 ## 4. The lips
 
@@ -177,8 +179,34 @@ smooth law per number for all notes and strengths of an instrument.
 | Sousaphone | an old tuba, close | 7 × three layers | 3.7 dB | [MEASURED] |
 | Tenor | a tenor, close | 17 × two layers | 5.0 dB | [MEASURED] |
 
-"What is left" is after one curve per instrument has been taken out, the `COLOUR`
-of [§3](#3-the-bell).
+"What is left" is after one curve per instrument has been taken out.
+
+**How hard, and heard from where.** A laboratory says how a trumpet goes from soft to
+loud. It does not say how hard these people blow, nor what a microphone in the same room
+makes of it. A record does ([§10](#10-the-place-the-balance-and-a-record)): 65 notes of
+its trumpets, 75 of its trombones and 89 of its sousaphone were read partial by partial,
+where nobody else was in the way, and the same mouths were asked for the same notes, from
+pp to beyond ff [MEASURED]:
+
+| | Strength that fits (1 is mf, 2 is ff) | What is left after a curve |
+|---|---|---|
+| Trumpets | 2.4 | 1.9 dB |
+| Trombones | 2.4 | 3.0 dB |
+| Sousaphone, first tenth of a second | 1.0 to 1.6 | 3.0 dB |
+| the same note, four tenths later | −0.2 | 4.3 dB |
+
+So a key struck where hands usually strike it (102 of 127) is played at 2.2 now, 1.9 until
+0.1.1; by a trumpet a quarter of a step harder still, by the sousaphone half a step less.
+The curves that go with it are the `COLOUR` of [§3](#3-the-bell). Held notes, partials
+1 to 16, dB against the strongest of them [MEASURED]:
+
+| | |
+|---|---|
+| Trumpets, recorded | 0 −1 −2 −4 −7 −9 −10 −12 −15 −17 −18 −18 −18 −21 −22 −25 |
+| model, velocity 102 | 0 −1 −3 −5 −7 −9 −11 −14 −15 −17 −18 −19 −20 −21 −23 −24 |
+| model, velocity 76 | 0 −3 −6 −10 −14 −19 −24 −29 −34 −37 −38 −41 −44 −48 −52 −57 |
+| Trombones, recorded | −5 −1 0 −3 −6 −7 −9 −10 −11 −10 −15 −19 −21 −18 −21 −27 |
+| model, velocity 102 | −4 −1 0 −3 −5 −7 −8 −10 −11 −12 −14 −15 −17 −19 −21 −22 |
 
 **Is this DDSP?** Differentiable signal processing [ART, Engel and others] was
 considered, for two jobs. As a sound, a network that shapes harmonics and noise:
@@ -236,39 +264,60 @@ not how well it was guessed.
 ## 8. The drums
 
 The engine of [Tambook](https://github.com/nagualcode/tambook), whose own record
-explains the skins, the air between them, the blow and the wires. Other drums:
+explains the skins, the air between them, the blow and the wires. Other drums, and since
+0.2.0 the drums of one record ([§10](#10-the-place-the-balance-and-a-record)), stroke by
+stroke:
 
 | | As built | |
 |---|---|---|
-| Bass drum | 24 × 13", two coated heads, felt under the struck one, 70 Hz; a mallet of 170 g | sizes [MAN], pitch [INFER] |
-| Snare | 14 × 5½", coated over film, 212 Hz, eight wires; a stick of 20 g effective | [MAN], [INFER] |
-| Cymbal | 14", 384 modes after `f = 36 (m + 2n)^1.7`, struck by 16 g of steel | law [ART], numbers [INFER] |
-| Cowbell | twelve modes, the two loud ones at 562 and 845 Hz | [INFER] |
-| Claps, tambourine | many small collisions at random | [ART, after Cook] |
+| Bass drum | 24 × 13", two coated heads, felt on the struck one, 70 Hz, the other 1.4 times as tight; a mallet of 170 g | sizes [MAN], the rest [MEASURED] |
+| Snare | 14 × 5½", coated over film, 236 Hz, eight wires of half a gram; a stick of 20 g effective | [MAN], [MEASURED] |
+| Cymbal | 14", 384 modes after `f = 36 (m + 2n)^1.7`, struck by 16 g of steel | law [ART], colour [MEASURED] |
+| Cowbell | sixteen modes, the two loud ones at 369 and 478 Hz; open for 0.6 s, a tenth with a hand on it | [MEASURED] |
+| Claps | up to eight people, see below | [ART], [MEASURED] |
+| Tambourine | many small collisions at random | [ART, after Cook] |
 
-Octaves against the whole stroke, dB [MEASURED]; T60 in seconds:
+Octaves against the whole stroke, dB [MEASURED]. The strokes were cut out of the record by
+two rounds of separation, which has the last word on what is not theirs: below the first mode
+of the snare, and above 5 kHz on the bass drum, it knows less than the model.
 
-| | | 63 | 125 | 250 | 500 | 1k | 2k | 4k | 8k | 16k | T60 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Snare | ten recorded strokes, three drums | −39 | −18 | −2 | −8 | −15 | −14 | −15 | −17 | −28 | 0.28 at 700 Hz, 0.32 at 6 kHz |
-| | model | −21 | −12 | −2 | −7 | −15 | −17 | −14 | −20 | −30 | 0.31, 0.30 |
-| Cymbal | six recorded strokes with a stick, two suspended cymbals | −40 | −43 | −17 | −8 | −11 | −7 | −6 | −8 | −13 | 5.8 at 2 kHz, 1.9 at 6 kHz |
-| | model | −74 | −38 | −33 | −27 | −13 | −7 | −3 | −6 | −20 | 3.1, 2.5 |
+| | | 63 | 125 | 250 | 500 | 1k | 2k | 4k | 8k | 16k |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Bass drum | 170 strokes, 120 ms | −1 | −6 | −15 | −25 | −26 | −28 | −30 | | |
+| | model | −1 | −10 | −14 | −26 | −24 | −23 | −27 | −37 | −54 |
+| Snare | 96 strokes, 120 ms | | | −6 | −8 | −7 | −6 | −11 | −17 | −29 |
+| | model | −27 | −17 | −6 | −9 | −6 | −6 | −12 | −14 | −29 |
+| Cymbal | 34 strokes, 250 ms | | | −14 | −11 | −14 | −8 | −3 | −10 | −17 |
+| | model | −64 | −36 | −27 | −19 | −15 | −9 | −2 | −9 | −16 |
+| Claps | 57 times, 100 ms | −37 | −35 | −21 | −11 | −7 | −3 | −8 | −13 | −23 |
+| | model | −38 | −29 | −22 | −16 | −9 | −2 | −7 | −11 | −18 |
+| Cowbell | 6 open strokes, 60 ms | −27 | −36 | −15 | −2 | −9 | −17 | −11 | −8 | −14 |
+| | model | −53 | −40 | −16 | −2 | −11 | −15 | −13 | −7 | −17 |
 
-The cymbal is meant to differ: this one is smaller and thicker than what hangs in an
-orchestra, it is bolted to a drum, and it is heard from across the street. Its
-treble was set on the concerts of [§10](#10-the-street-and-the-balance), since there
-is no recording of one by itself that we know of. So was how long it rings: with 1.6
-times the first guess, and 4 dB less of it, the whole band moves more like the
-recorded ones ([§11](#11-checks)).
+- **The bass drum rings for three seconds** at its lowest mode, and slides down to it from
+  72 to 70 Hz. The next one up, at 135 Hz, is as loud for a moment and gone in half a second.
+  *Muffle* at 0 is that drum; at 1, a fifth of a second is left of it.
+- **The snare** is not a tom with wires: from 250 Hz to 2.5 kHz nothing stands out. What the
+  concerts had left of it (12 dB less at 1 kHz) was distance. It is over soon, 14 to 22 dB
+  down after 60 ms, whatever the octave, because the thin head under it is not let ring and the wires
+  are light and lossy: 0.31 s at 1 kHz, recorded 0.32. They lie against the head with some
+  force, so that a soft stroke lifts them less and is duller for it, by 4 to 5 dB above 4 kHz.
+- **The cymbal** has one voice, around 4 kHz, and 7 to 10 dB less on either side.
+- **People clapping.** A clap is a puff of a millisecond through a hollow that rings at 1.1 to
+  2.9 kHz, higher the flatter the hands [ART, Peltola and others]; its loudness goes with the
+  square of the speed [ART, Fu and others]. Eight pairs of hands, spread over those pitches,
+  each with a place of its own, a habit of being late and some chance: 66 ms from the first to
+  the last at *Loose* 35 %, 60 to 70 on the record. Two microphones hear every one of them at
+  different moments, or the crowd would stand in one spot: left and right have next to
+  nothing in common on the record (0.02), 0.26 in the model; in 0.1.1 they were the same.
 
-Wires at 0 hang 3 mm below the head, which never gets there: a small drum, with 30 dB
-less treble a tenth of a second after the stroke [MEASURED].
+Wires at 0 hang 3 mm below the head, which never gets there: a small drum, with 28 dB
+less treble 30 to 100 ms after the stroke [MEASURED].
 
-The recorded bass drums at hand belong to orchestras. What was used instead are bare
-strokes in the recorded concerts, before the sousaphone comes in: pitches between
-50 and 95 Hz, 10 dB down after 50 to 150 ms, 20 after 100 to 380. The model with its
-default pillow: 70 Hz, 134 and 272 ms [MEASURED].
+**A drum that is retuned while it rings** ticked when it had been hit hard, up to 15 dB above
+the treble of either tuning, and had done so since 0.1.0: its tension fell back to that of a
+drum at rest for a third of a millisecond. The skin keeps what is in it now, and the seam is mended in its
+slope as well as in its height.
 
 ## 9. The players
 
@@ -281,6 +330,7 @@ together [ART].
 | The same; Slide at 1 | 60, 160 ms | 170, 420 ms | 50, 140 ms | 90, 220 ms |
 | Deepest scoop, in semitones | 1.6 | 3.2 | 2.0 | 1.8 |
 | Fall | 9 | 8 | 7 | 9 |
+| Harder or softer than the others for the same key, steps | +0.25 | 0 | −0.2 | −0.5 |
 
 - **Slurs.** A trombone stays on its resonance if the arm can get there, and that
   is a smear. Everybody else, and a trombone with too far to go, takes a step of
@@ -298,11 +348,16 @@ together [ART].
   from two to forty times a second, as they do in recorded notes that were meant to
   be steady ([§11](#11-checks)). At *Loose* 0 they do not.
 - **The ear** corrects a note that is there, never one on its way to another.
-- **Late.** By up to 30 ms at the far end of *Loose*, a habit of each player, with a
-  little chance on top. Somebody is always on time.
-- **Out of tune.** A seat of its own (7 cents, standard deviation), a start that
-  misses by 6 to 32 cents depending on *Loose* and is put right in 85 ms, and a mind
-  that wanders.
+- **Late.** A habit of each player, up to 28 ms at *Loose* 35 %, with some chance on top.
+  Somebody is always on time. Inside a chord the starts are 15 ms apart (standard deviation) at
+  35 % and 24 at 60 %, by the same yardstick that says 25 on the record [MEASURED].
+- **Out of tune.** Every player has a seat of their own (8 cents, standard deviation), notes
+  that their horn never plays in tune (20), and good and bad moments (20); a start that misses
+  by 6 to 32 cents depending on *Loose* and is put right in 85 ms; and a mind that wanders. All
+  of it times 1.2 × *Loose*, so that at 0 they are in tune. Inside a chord the notes of the
+  record lie 9.8 cents apart, median; the model's 7.0 at *Loose* 35 %, 10.0 at 60 % [MEASURED].
+- **Scoops are rare, and deep.** Most recorded notes begin where they end, one in ten 40 cents
+  below it or more [MEASURED]. *Scoop* says how many do, and how far down.
 - **Shake.** The lips take a step of the ladder, as in a slur, and the fingers stay
   where they are: as long above as on the note, six to seven times a second. That is
   a fourth low down and a whole tone high up. Where it would be a fifth or more, the
@@ -316,10 +371,11 @@ together [ART].
   between.
 - **Growl.** A voice an octave below the note, 4½ % off, that opens and shuts the
   breath. Two pitches in one pipe do the rest.
-- **The sousaphone** lets go of a note a little by itself: bass lines are plucked,
-  not bowed.
+- **The sousaphone** lets go of a note by itself: bass lines are plucked, not bowed. 120, 200,
+  300, 400 and 600 ms after it began a note is 1, 3, 6, 8 and 9 dB down on the record, 1, 3, 5, 6
+  and 7 in the model, and darker for it [MEASURED].
 
-## 10. The street and the balance
+## 10. The place, the balance and a record
 
 Four places, with the engine of Tambook and other shapes [DESIGN]: a studio, a club,
 a street between two rows of wooden houses, and the concrete under the interstate,
@@ -330,45 +386,70 @@ where parades stop because of what it does to the horns.
 | T60, middle | 0.38 s | 0.78 s | 1.15 s | 2.7 s |
 | First reflection | 3 ms | 4 ms | 8 ms | 9 ms |
 
-How loud each section stands was set on recorded concerts: nine tunes by four New
-Orleans bands, broadcast or taped from the audience between 1993 and 2015. *Dumaine Street Strut* with the first preset, third octaves against
-the whole, dB [MEASURED]:
+**One record, taken apart.** Until 0.1.1 the balance was that of nine concerts, broadcast or
+taped from the audience between 1993 and 2015. Since 0.2.0 it is that of one studio recording:
+five minutes by a band of three trumpets, four trombones, tenor, sousaphone and drums, in which
+everybody can be heard alone somewhere, because they come in one after the other. It was
+separated twice, first into drums, horns and voices, then the drums into their parts; what
+the parts do not add up to is 21 and 29 dB below the whole [MEASURED].
 
-| | 50 | 63 | 80 | 100 | 125 | 160 | 200 | 250 | 315 | 400 | 500 | 630 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Concerts, median | −15 | −17 | −12 | −11 | −14 | −16 | −14 | −14 | −12 | −13 | −13 | −11 |
-| Model | −18 | −9 | −12 | −14 | −11 | −10 | −12 | −13 | −13 | −12 | −13 | −13 |
+Level of a stroke, or of a note's first eight partials, against a trumpet's, which in the
+model stands in a chord of three, dB [MEASURED]:
 
-| | 800 | 1k | 1.25k | 1.6k | 2k | 2.5k | 3.15k | 4k | 5k | 6.3k | 8k | 10k |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Concerts, median | −14 | −15 | −15 | −16 | −16 | −17 | −20 | −21 | −21 | −24 | −28 | −32 |
-| Model | −16 | −16 | −12 | −17 | −15 | −17 | −20 | −21 | −22 | −24 | −27 | −31 |
+| | Bass drum | Snare, accents | Cymbal, off the beat | Claps | Cowbell | Trombone | Sousaphone, at first | after 0.4 s |
+|---|---|---|---|---|---|---|---|---|
+| Record | +8 | +3 | −7 | +1 | −3 | −4 | +9 | +5 |
+| Model | +8 | +4 | −6 | +2 | −3 | −5 | +9 | +5 |
 
-2.5 dB rms from 40 Hz to 10 kHz. What stands out is the bass, at 63 and 160 Hz: one
-tune has one bass line and one drum, nine have many. The peaks stand 22 dB above the
-mean; in the concerts, 12 to 22, some of them through a limiter.
+Then the model was given what those people play for thirty-six seconds, all of them at once,
+and both were measured. Third octaves against the whole, dB [MEASURED]:
 
-A compressor on the whole and a ceiling that is a straight line up to −3 dBFS. At
-88.2 kHz and above the band still plays at 44.1 or 48 and is upsampled.
+| | 50 | 63 | 80 | 100 | 125 | 160 | 200 | 250 | 315 | 400 | 500 | 630 | 800 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Record | −26 | −9 | −7 | −10 | −9 | −18 | −15 | −16 | −14 | −14 | −18 | −15 | −18 |
+| 0.1.1 | −27 | −14 | −14 | −13 | −11 | −12 | −14 | −13 | −12 | −11 | −11 | −11 | −13 |
+| 0.2.0 | −25 | −7 | −6 | −10 | −11 | −15 | −17 | −16 | −16 | −14 | −17 | −15 | −17 |
+
+| | 1k | 1.25k | 1.6k | 2k | 2.5k | 3.15k | 4k | 5k | 6.3k | 8k | 10k | 12.5k | 16k |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Record | −18 | −14 | −16 | −16 | −16 | −16 | −17 | −19 | −21 | −24 | −24 | −26 | −32 |
+| 0.1.1 | −13 | −12 | −13 | −14 | −16 | −19 | −20 | −22 | −24 | −27 | −31 | −36 | −42 |
+| 0.2.0 | −19 | −16 | −18 | −18 | −17 | −18 | −19 | −21 | −23 | −24 | −26 | −28 | −33 |
+
+4.8 dB rms before, 1.6 now, and nowhere more than 4 where it had been 10. *Burgundy Street, Lights
+Down* in `tunes/` was written to go on: its own music, with the same people coming in and
+leaving at the same seconds, so that the two can lie side by side in a sequencer.
+
+The price: with *Sunday on the Route* the band is 4 dB rms from the median of the nine
+concerts, where 0.1.1 was within 2.7. It has more bass drum, and more above 8 kHz, than an
+audience tape.
+
+**The end of the chain.** Brass is all needles. A compressor on the whole; then a gain of up to 10 dB
+into a ceiling that begins to bend at −3 dBFS and, the more *Glue* there is, sooner. The record has
+its peaks 12 dB above the mean; the model 19 without glue, 17 at 30 %, 13 at 60 %, at which it is as loud as the
+record too, −10.5 LUFS [MEASURED]. *Output* above 0 goes into all that, below 0 it takes down what comes out.
+
+At 88.2 kHz and above the band still plays at 44.1 or 48 and is upsampled.
 
 ## 11. Checks
 
 **In tune.** Nothing in the model knows a pitch. `secondbrass-render tune` plays
-every key at four strengths and writes down how long the tube has to be; the player
+every key at five strengths, from hardly breathing to all there is, and writes down how long
+the tube has to be; the player
 listens to the rest and corrects it. Held notes end within 2 cents of where they
 should be: E3 to C♯6 on the trumpet, B1 to D5 on the trombone, G1 to B♭3 on the
 sousaphone. Below that the sousaphone is off by up to 4. The tenor is within 2 from
 B♭2 up, save a few keys within 4, and within 6 at the bottom [MEASURED].
 
-**On the right resonance.** Every key at eight strengths (the tenor: four), and slurs
-of fourteen sizes up to an octave from every other key, at two [MEASURED]:
+**On the right resonance.** Every key at six strengths, and slurs of twelve sizes up to an
+octave from every third key, at two, with the strengths of 0.2.0 [MEASURED]:
 
 | | Notes astray | Slurs that end more than 15 cents off |
 |---|---|---|
-| Trumpet | 0 of 288 | 1 of 400, by 22 cents |
-| Trombone | 0 of 336 | 0 of 464 |
-| Sousaphone | 9 of 296, D1 to F1, rough rather than wrong | 18 of 380, nearly all below B1, by up to 28 cents |
-| Tenor | 0 of 136 | 0 of 408 |
+| Trumpet | 0 of 210 | 0 of 244 |
+| Trombone | 0 of 222 | 0 of 264 |
+| Sousaphone | 0 of 198 | 2 of 224 |
+| Tenor | 0 of 204 | 0 of 240 |
 
 **Nothing ticks.** Above 5 kHz, the seam between two notes against the louder of the
 two, dB [MEASURED]. What is left at the far end is not a tick but a smear that
@@ -376,11 +457,14 @@ blares half way, or the accent of a tongued note:
 
 | | How many | Median | 9 in 10 below | Worst |
 |---|---|---|---|---|
-| Slurs, brass | 538 | −1 to 0 | +2 | +12 |
-| Slurs, tenor | 408 | +1 | +6 | +11 |
-| Tongued on the heels of the last, brass | 282 | +2 to +3 | +8 to +13 | +21 |
-| The same, tenor | 408 | 0 | +5 | +12 |
-| 10 to 120 ms after the last has stopped, all four | 1704 | −8 to 0 | +7 | +11 |
+| Slurs, trumpet and trombone | 508 | 0 | +2 | +15 |
+| Slurs, tenor | 240 | +1 | +6 | +12 |
+| Tongued on the heels of the last, trumpet and trombone | 508 | +1 to +4 | +7 to +9 | +21 |
+| The same, tenor | 240 | 0 | +5 | +13 |
+| Sousaphone, slurred; tongued | 224; 224 | −2; +11 | +2; +27 | +17; +34 |
+
+The sousaphone of a record has next to no treble of its own, so that the tongue is what there
+is of it: 38 dB below the note itself, nine times in ten.
 
 The same with every knob, wheel and pedal moved all the way at once, in the middle of a
 chord and in the middle of a fall, and with drums that are tuned while they ring: tested
@@ -393,8 +477,8 @@ straight. On the way the treble sticks out by 5 dB on the trumpet, and by 12 at 
 shake has 43 to 50 % of its time on the note itself, and no more treble than the brighter
 of its two notes, give or take 4 dB [MEASURED].
 
-**Peaks.** Only the strengths of the harmonics were ever fitted, not how they lie to each
-other. How far the crest of the wave stands above its level depends on both, dB within
+**Peaks.** (With the colours and strengths of 0.1.1, heard in a dry room; so are the next two
+tables.) Only the strengths of the harmonics were ever fitted, not how they lie to each other. How far the crest of the wave stands above its level depends on both, dB within
 25 ms, median of held notes [MEASURED]:
 
 | | Soft | Middling | Loud |
@@ -427,7 +511,7 @@ about the music [MEASURED]:
 | Median distance to the nine concerts | Colour | How it moves, frame to frame |
 |---|---|---|
 | Each of the concerts, to the other eight | 4.4 to 7.4 | 0.9 to 1.2 |
-| *Dumaine Street Strut*, first preset | 4.7 | 1.7 |
+| *Dumaine Street Strut*, first preset of 0.1.1 | 4.7 | 1.7 |
 | the same, other presets of the whole band | 4.7 to 5.5 | 1.5 to 1.9 |
 | its snare alone; its trombones alone | 8; 10 | |
 
@@ -440,13 +524,14 @@ the fine detail changes less. Some of that is the tune, some the crowd, some our
 
 | | Level | 8th harmonic against the 1st |
 |---|---|---|
-| Trumpet, B♭4 | 89 → 106 dB SPL | −41 → −8 dB |
-| Trombone, B3 | 80 → 102 dB SPL | −38 → −3 dB |
-| Sousaphone, B♭1 | 89 → 97 dB SPL | −6 → −4 dB |
-| Tenor, G♯3 | 78 → 95 dB SPL | −27 → −8 dB; its fingering adds 2 |
+| Trumpet, B♭4 | 86 → 105 dB SPL | −41 → −6 dB |
+| Trombone, B3 | 78 → 104 dB SPL | −47 → 0 dB |
+| Sousaphone, B♭1 | 89 → 96 dB SPL | −16 → −12 dB |
+| Tenor, G♯3 | 75 → 99 dB SPL | −21 → −3 dB; its fingering adds 2 |
 
 **Breath.** What lies between the harmonics of a held note against the harmonics, dB, in
-octaves from 200 Hz, with *Air* where it stands when the plug-in opens [MEASURED]:
+octaves from 200 Hz, with *Air* where it stands when the plug-in opens (0.1.1; in 0.2.0 the
+trumpet and trombone are another 1 to 10 dB cleaner, being louder) [MEASURED]:
 
 | | 200 | 400 | 800 | 1600 | 3200 | 6400 |
 |---|---|---|---|---|---|---|
@@ -495,7 +580,8 @@ new sound from the old left next to nothing [MEASURED]:
 | A throw of the dice for every horn. One throw cut in four had coloured the breath of the sousaphone, and that is now white | a different noise: that breath by 1 to 2 dB above 3 kHz, everything else within 0.1 |
 
 The tenor's fingerings came later and cost it half as much again: a tenor takes 0.7 %
-of a core of a rented Linux machine instead of 0.5, and the whole band is 5 % slower.
+of a core of a rented Linux machine instead of 0.5, and the whole band is 5 % slower. Drums
+that ring on, a longer cymbal and eight people clapping cost 1 to 4 % more.
 
 ## 13. Sources
 
@@ -508,6 +594,7 @@ none in the plug-in.
 |---|---|
 | Hot 8 Brass Band, stage plot, hot8brassband.com/touring | The line-up |
 | Notes to Smithsonian Folkways SFW 40212 | The same band in a studio: ten, with three trumpets and three trombones |
+| Louisiana Music Factory, notes to a record of the same band, louisianamusicfactory.com/?p=1401 | Three trumpets, four trombones, tenor, tuba, snare, bass drum: who is on the record of [§10](#10-the-place-the-balance-and-a-record) |
 | Keith Frazier of the Rebirth Brass Band in the *Washington Examiner*; Wikipedia | The cymbal on top of the drum, the screwdriver, the coat hanger |
 | John Riley and Stanton Moore, drum methods | Second-line time: between straight and swung |
 | M. Bolin, dissertation, UCLA; a study of the brass band tuba, University of Arizona | What the sousaphone does in this music |
@@ -528,7 +615,9 @@ none in the plug-in.
 | F. Silva and others, "Approximation formulae for the acoustic radiation impedance of a cylindrical pipe", *J. Sound Vib.* 322, 2009; H. Levine and J. Schwinger, *Phys. Rev.* 73, 1948 | The open end |
 | B. Gustavsen and A. Semlyen, "Rational approximation of frequency domain responses by vector fitting", *IEEE Trans. Power Delivery* 14, 1999 | From a curve to resonances |
 | G. P. Scavone, thesis, Stanford, 1997; J. Wolfe, J. M. Chen, J. Smith on saxophone acoustics, UNSW | Cone, mouthpiece, holes, registers |
-| P. R. Cook, "Physically informed sonic modeling", *Computer Music J.* 21, 1997 | Claps and tambourine |
+| P. R. Cook, "Physically informed sonic modeling", *Computer Music J.* 21, 1997 | Tambourine |
+| L. Peltola, C. Erkut, P. R. Cook, V. Välimäki, "Synthesis of hand clapping sounds", *IEEE Trans. Audio, Speech, Language Process.* 15, 2007, and the ClaPD table in DAFx-08 | Eight ways of holding the hands: pitch and width of the hollow |
+| Y. Fu and others, "Revealing the sound, flow excitation, and collision dynamics of human handclaps", *Phys. Rev. Research* 7, 013259, 2025 | A clap is a resonator; how loud it is goes with the square of the speed |
 
 ### Patents
 
@@ -554,7 +643,8 @@ All have run out.
 | University of Iowa Musical Instrument Samples | free for any use | Trumpet and trombone: harmonics, levels, beginnings, peaks, breath. With the tuba: how still a note is held |
 | Karoryfer *War Tuba* | CC0 | Sousaphone |
 | Versilian Community Sample Library | CC0 | Tenor and its fingerings, drums, cymbals |
-| Concerts by the Rebirth Brass Band (1999, 2007, 2011, 2012), the Dirty Dozen Brass Band (1993), the Soul Rebels (2012), Corey Henry and the Treme Funktet (2015), Live Music Archive | shared for listening, with the bands' leave | Spectrum and colours of a whole band, bare strokes of the bass drum |
+| Concerts by the Rebirth Brass Band (1999, 2007, 2011, 2012), the Dirty Dozen Brass Band (1993), the Soul Rebels (2012), Corey Henry and the Treme Funktet (2015), Live Music Archive | shared for listening, with the bands' leave | Until 0.1.1: spectrum and colours of a whole band, bare strokes of the bass drum |
+| Hot 8 Brass Band, "Sexual Healing", from *Rock with the Hot 8* | none: a listener's own copy, measured and put back | Since 0.2.0: the drums stroke by stroke, how hard the horns are blown and how they are heard, how far apart they are, the balance. None of its music is in the plug-in or the tunes |
 
 ## 14. Tried and dropped
 
@@ -584,4 +674,14 @@ All have run out.
   far less above 10 kHz.
 - **Notes held as a machine holds them**, three to eight times as steady as a
   professional in a laboratory.
-- **A bass drum that rang for 1.3 s.** Half of it was the sousaphone's.
+- **A bass drum that rang for 1.3 s.** Half of it was the sousaphone's, at the concerts. Alone, on
+  record, it rings for three.
+- **The snare as the concerts have it.** Three quarters of a tom: whoever held the recorder had
+  the whole street between them and the wires.
+- **One clap for everybody.** The same noise left and right, a little later each time: a crowd
+  in a letter box.
+- **The seventh resonance left out**, as trumpeters do, with B♭5's brought down for F♯5 to
+  A♭5: the lips fell off it, eight notes of two hundred.
+- **A bass that lets go of every note by the same step.** Soft and loud ended alike.
+- **More glue against the needles.** A compressor does not see them: 11 ms are too long for a
+  tenth of one. They have to be bent.

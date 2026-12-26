@@ -1,5 +1,6 @@
 // Written by tools/presets.py. Do not edit.
 const FILES: &[&str] = &[
+    include_str!("../factory/Second Line/Straight to Tape.preset"),
     include_str!("../factory/Second Line/Sunday on the Route.preset"),
     include_str!("../factory/Second Line/Eight Deep.preset"),
     include_str!("../factory/Second Line/Under the Overpass.preset"),

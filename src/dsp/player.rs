@@ -119,7 +119,10 @@ pub struct Manner {
     pub tuck: f32,
     /// How much a valve on its way loses.
     pub leak: f32,
-    /// Notes of the bass are let go of a little by themselves.
+    /// Harder or softer than the others for the same key, steps.
+    pub drive: f32,
+    /// Notes of the bass are let go of by themselves: this much of the way to
+    /// where nobody blows at all.
     pub droop: f32,
     /// Lateness against the control.
     pub late: f32,
@@ -130,10 +133,10 @@ pub struct Manner {
     pub tremble: [f32; 2],
 }
 
-pub const TRUMPETER: Manner = Manner { slur: [[0.018, 0.026], [0.060, 0.160]], scoop: 1.6, fall: 9.0, vibrato: 1.0, tuck: 0.0, leak: 0.30, droop: 0.0, late: 1.0, reed: false, tremble: [0.0050, 0.9] };
-pub const TROMBONIST: Manner = Manner { slur: [[0.050, 0.095], [0.170, 0.420]], scoop: 3.2, fall: 8.0, vibrato: 0.9, tuck: 0.75, leak: 0.0, droop: 0.0, late: 1.0, reed: false, tremble: [0.0065, 1.2] };
-pub const SAXOPHONIST: Manner = Manner { slur: [[0.012, 0.018], [0.050, 0.140]], scoop: 2.0, fall: 7.0, vibrato: 1.25, tuck: 0.0, leak: 0.0, droop: 0.0, late: 0.9, reed: true, tremble: [0.0065, 0.0] };
-pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]], scoop: 1.8, fall: 9.0, vibrato: 0.35, tuck: 0.0, leak: 0.22, droop: 0.35, late: 0.45, reed: false, tremble: [0.0150, 0.9] };
+pub const TRUMPETER: Manner = Manner { slur: [[0.018, 0.026], [0.060, 0.160]], scoop: 1.6, fall: 9.0, vibrato: 1.0, tuck: 0.0, leak: 0.30, drive: 0.25, droop: 0.0, late: 1.0, reed: false, tremble: [0.0050, 0.9] };
+pub const TROMBONIST: Manner = Manner { slur: [[0.050, 0.095], [0.170, 0.420]], scoop: 3.2, fall: 8.0, vibrato: 0.9, tuck: 0.75, leak: 0.0, drive: 0.0, droop: 0.0, late: 1.0, reed: false, tremble: [0.0065, 1.2] };
+pub const SAXOPHONIST: Manner = Manner { slur: [[0.012, 0.018], [0.050, 0.140]], scoop: 2.0, fall: 7.0, vibrato: 1.25, tuck: 0.0, leak: 0.0, drive: -0.2, droop: 0.0, late: 0.9, reed: true, tremble: [0.0065, 0.0] };
+pub const SOUSAPHONIST: Manner = Manner { slur: [[0.026, 0.040], [0.090, 0.220]], scoop: 1.8, fall: 9.0, vibrato: 0.35, tuck: 0.0, leak: 0.22, drive: -0.5, droop: 0.62, late: 0.45, reed: false, tremble: [0.0150, 0.9] };
 
 /// What the mouth does during the next turn of the clock.
 #[derive(Clone, Copy, Debug, Default)]
@@ -230,10 +233,13 @@ pub struct Player {
     breath: f32,
     tongue: f32,
     accent: f32,
-    /// Off by this much at the attack; off by this much all day; and where
-    /// attention wanders, cents.
+    /// Off by this much at the attack; off by this much all day; on this
+    /// note, as every time and by chance (before a slur, and after it); and
+    /// where attention wanders, cents.
     miss: f32,
     seat: f32,
+    ear: [f32; 12],
+    lands: [f32; 2],
     drift: [f32; 2],
     /// How far a mind jumps in one turn of the clock.
     restless: f32,
@@ -274,8 +280,10 @@ fn smooth(u: f32) -> f32 {
 impl Player {
     pub fn new(manner: Manner, dt: f32, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
-        let seat = 7.0 * rng.gauss().clamp(-2.0, 2.0);
+        let seat = 8.0 * rng.gauss().clamp(-2.0, 2.0);
         let habit = 0.5 + 0.5 * rng.bipolar();
+        // Every horn has notes that it does not play in tune.
+        let ear = std::array::from_fn(|_| 20.0 * rng.gauss().clamp(-2.0, 2.0));
         Self {
             manner,
             dt,
@@ -299,6 +307,8 @@ impl Player {
             accent: 0.0,
             miss: 0.0,
             seat,
+            ear,
+            lands: [0.0; 2],
             drift: [0.0; 2],
             restless: (2.0 * 0.35 / dt).sqrt(),
             tremor: [Tremor::default(); 2],
@@ -331,7 +341,7 @@ impl Player {
         if first {
             return 0.0;
         }
-        self.manner.late * loose * (0.030 * self.habit + 0.010 * self.rng.gauss().abs())
+        self.manner.late * loose * (0.080 * self.habit + 0.035 * self.rng.gauss().abs())
     }
 
     pub fn play(&mut self, key: f32, vel: f32, slur: bool, wait: f32, loose: f32, first: bool) {
@@ -397,6 +407,7 @@ impl Player {
                 let sounding = matches!(self.state, State::Blowing) || (self.state == State::Leaving && self.gone < 0.02);
                 if slur && sounding {
                     let here = self.pitch();
+                    self.lands = [self.landed(), self.astray(key)];
                     self.vel = vel;
                     self.from = here;
                     self.key = key;
@@ -432,7 +443,11 @@ impl Player {
         self.way = 1.0;
         self.mood = 0.12 * self.rng.gauss().clamp(-2.0, 2.0);
         self.miss = (6.0 + 26.0 * style.loose) * self.rng.gauss().clamp(-1.8, 1.2);
-        self.scoop = style.scoop * self.manner.scoop * (0.55 + 0.45 * self.rng.uniform() as f32) * (0.4 + 0.6 * vel);
+        self.lands = [self.astray(key); 2];
+        // Most notes are simply hit. The others come from a long way below:
+        // as many of them, and from as deep, as the control says.
+        let below = if (self.rng.uniform() as f32) < style.scoop { style.scoop.sqrt() } else { 0.12 * style.scoop };
+        self.scoop = below * self.manner.scoop * (0.45 + 0.55 * self.rng.uniform() as f32) * (0.4 + 0.6 * vel);
         self.settles = 0.045 + 0.05 * style.scoop;
         self.pace = 0.93 + 0.14 * self.rng.uniform() as f32;
         self.vib = 0.0;
@@ -447,6 +462,16 @@ impl Player {
         }
         self.tongue = 0.0;
         self.state = State::Blowing;
+    }
+
+    /// Where a note settles against where it should, cents: half of that is
+    /// the horn, half of it the day.
+    fn astray(&mut self, key: f32) -> f32 {
+        self.ear[key.round().rem_euclid(12.0) as usize] + 20.0 * self.rng.gauss().clamp(-2.0, 2.0)
+    }
+
+    fn landed(&self) -> f32 {
+        self.lands[0] + (self.lands[1] - self.lands[0]) * smooth(self.way)
     }
 
     fn pitch(&self) -> f32 {
@@ -548,8 +573,8 @@ impl Player {
         let k = dt / 0.35;
         self.drift[0] += k * (self.rng.gauss() * self.restless - self.drift[0]);
         self.drift[1] += k * (self.drift[0] - self.drift[1]);
-        let loose = 0.25 + 0.75 * style.loose;
-        let mut cents = style.pitch + self.miss + loose * (self.seat + 6.0 * self.drift[1]);
+        let loose = 1.22 * style.loose;
+        let mut cents = style.pitch + self.miss + loose * (self.seat + self.landed() + 7.0 * self.drift[1]);
         // As still as in a laboratory with Loose where it is at first; a
         // machine with none of it.
         let still = (style.loose / 0.35).min(0.45 + 0.55 * style.loose / 0.35);
@@ -579,9 +604,9 @@ impl Player {
         // Strength: what the key says, what the breath says, how the note
         // goes on.
         let hit = 1.0 - 0.75 * style.swell * (1.0 - exp(-self.since / 0.07)) * (1.0 - ((self.since - 0.15) / 1.3).clamp(0.0, 1.0));
-        let droop = 1.0 - self.manner.droop * (1.0 - exp(-self.since / 0.30));
-        let level = strength_of(self.vel) + style.blow + self.mood * (0.5 + style.loose) + 0.05 * self.drift[1] + 0.35 * style.swell * ((self.since - 0.9) / 0.8).clamp(0.0, 1.0);
-        let strength = (level + 0.8) * hit * droop - 0.8 + 0.04 * grown * wave * (deep / 20.0).min(2.0);
+        let level = strength_of(self.vel) + self.manner.drive + style.blow + self.mood * (0.5 + style.loose) + 0.05 * self.drift[1] + 0.35 * style.swell * ((self.since - 0.9) / 0.8).clamp(0.0, 1.0);
+        let droop = self.manner.droop * (level + 1.3).max(0.0) * (1.0 - exp(-self.since / 0.25));
+        let strength = (level + 0.8) * hit - droop - 0.8 + 0.04 * grown * wave * (deep / 20.0).min(2.0);
         let bellows = live.breath.clamp(0.0, 1.0);
         let strength = if bellows < 1.0 { (strength + 1.0) * pow(bellows, 0.8) - 1.0 } else { strength };
         let gate = (bellows * 12.0).min(1.0);
@@ -614,9 +639,10 @@ pub fn open(tongue: f32) -> f32 {
     ((tongue - 0.045) / 0.2).clamp(0.0, 1.0)
 }
 
-/// From a key's velocity (0 … 1) to a strength: the street starts at mf.
+/// From a key's velocity (0 … 1) to a strength: the street starts at mf, and
+/// is past ff where a hand usually plays.
 pub fn strength_of(vel: f32) -> f32 {
-    -0.2 + 2.7 * pow(vel.clamp(0.0, 1.0), 1.15)
+    -0.2 + 3.15 * pow(vel.clamp(0.0, 1.0), 1.25)
 }
 
 #[cfg(test)]

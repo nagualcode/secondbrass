@@ -58,8 +58,8 @@ fn the_plan_fits_every_window() {
     }
 }
 
-/// The band fits its picture: six walls that do not overlap, everybody on
-/// his own, and large enough to be touched.
+/// The band fits its picture: seven walls that do not overlap, everybody on
+/// one of them, and large enough to be touched.
 #[test]
 fn the_band_fits_every_window() {
     for (w, h) in SIZES {
@@ -69,7 +69,7 @@ fn the_band_fits_every_window() {
             assert!(hs.is_empty());
             continue;
         }
-        assert_eq!(hs.len(), 6, "{w}x{h}");
+        assert_eq!(hs.len(), 7, "{w}x{h}");
         for (i, a) in hs.iter().enumerate() {
             assert!(art.expand(0.5).contains_rect(a.r), "{w}x{h} {:?}", a.wall);
             assert!(hs[..i].iter().all(|b| !b.r.shrink(0.5).intersects(a.r)), "{w}x{h} {:?} over another", a.wall);
@@ -262,7 +262,7 @@ fn handles_follow_the_pointer() {
         hs.push((h.name().into(), h.sun));
         hs.extend(h.star().map(|s| ("cymbal".into(), s)));
     }
-    assert_eq!(hs.len(), 8);
+    assert_eq!(hs.len(), 9);
     for (name, h) in hs {
         let (params, ctx, egui) = editor();
         for id in h.ids() {

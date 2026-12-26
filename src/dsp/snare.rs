@@ -106,13 +106,14 @@ impl Snare {
         }
         for w in 0..WIRES {
             let vary = |rng: &mut Rng, x: f64| 1.0 + x * f64::from(rng.gauss());
-            let mass = 0.00085 * vary(rng, 0.18).max(0.5);
+            let mass = 0.00053 * vary(rng, 0.18).max(0.5);
             let f = (175.0 + 190.0 * tight * tight) * vary(rng, 0.12).max(0.6);
             let w2 = (TAU * f).powi(2);
             s.pull[w] = (w2 * dt2) as f32;
-            s.loss[w] = (2.0 * 10.0 / fs) as f32;
-            // Pressed against the head by this much stretch.
-            s.rest[w] = -(0.000_001 + 0.000_06 * tight.powi(4)) as f32 * vary(rng, 0.25).max(0.4) as f32;
+            s.loss[w] = (2.0 * 48.0 / fs) as f32;
+            // Pressed against the head by this much stretch: what a soft
+            // stroke does not lift them off.
+            s.rest[w] = -(0.000_001 + 0.001 * tight * tight) as f32 * vary(rng, 0.25).max(0.4) as f32;
             if tight <= 0.0 {
                 s.rest[w] = OFF;
             }

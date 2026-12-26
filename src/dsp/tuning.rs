@@ -5,8 +5,8 @@
 
 use super::mouth::Horn;
 
-/// Strengths the table was made for.
-pub const STRENGTHS: [f32; 4] = [0.0, 1.0, 2.0, 3.0];
+/// Strengths the table was made for: from hardly breathing to all there is.
+pub const STRENGTHS: [f32; 5] = [-1.0, 0.0, 1.0, 2.0, 3.0];
 /// Its lowest key, per horn.
 pub const FIRST: [i32; 3] = [50, 33, 23];
 pub const FIRST_TENOR: i32 = 42;
@@ -23,9 +23,9 @@ pub fn aim_tenor(key: f32, d: f32) -> f32 {
     at(TENOR, key - FIRST_TENOR as f32, d)
 }
 
-fn at(t: &[[f32; 4]], x: f32, d: f32) -> f32 {
+fn at(t: &[[f32; STRENGTHS.len()]], x: f32, d: f32) -> f32 {
     let x = x.clamp(0.0, (t.len() - 1) as f32 - 0.001);
-    let y = d.clamp(0.0, 2.999);
+    let y = (d - STRENGTHS[0]).clamp(0.0, (STRENGTHS.len() - 1) as f32 - 0.001);
     let (i, j) = (x as usize, y as usize);
     let (u, v) = (x - i as f32, y - j as f32);
     let row = |i: usize| t[i][j] * (1.0 - v) + t[i][j + 1] * v;

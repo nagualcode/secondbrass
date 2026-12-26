@@ -1,17 +1,26 @@
-//! The last thing in the chain: a compressor that leans on the whole band,
-//! and a ceiling nobody should notice.
+//! The last thing in the chain: a compressor that leans on the whole band, a
+//! machine that is driven a little harder the more of it there is, and a
+//! ceiling nobody should notice.
+//!
+//! Brass is all needles: twenty decibels from its loudness to its peaks,
+//! where a record has twelve. What takes the points off them on the way to a
+//! record is tape, transformers and a limiter, none of which know what they
+//! are listening to. Neither does this.
 
 pub struct Glue {
     fs: f32,
     env: f32,
     gain: f32,
     makeup: f32,
+    /// Into the ceiling, and where that begins to bend.
+    drive: f32,
+    knee: f32,
     low: [f32; 2],
 }
 
 impl Glue {
     pub fn new(fs: f64) -> Self {
-        Self { fs: fs as f32, env: 0.0, gain: 1.0, makeup: 1.0, low: [0.0; 2] }
+        Self { fs: fs as f32, env: 0.0, gain: 1.0, makeup: 1.0, drive: 1.0, knee: KNEE, low: [0.0; 2] }
     }
 
     pub fn clear(&mut self) {
@@ -51,18 +60,30 @@ impl Glue {
                 *b *= g;
             }
         }
+        // Ten decibels at the very end of the way.
+        let (drive, knee) = (10f32.powf(0.5 * amount), KNEE - 0.6 * amount.min(0.75));
+        let n = l.len().max(1) as f32;
+        let (more, lower) = ((drive - self.drive) / n, (knee - self.knee) / n);
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            self.drive += more;
+            self.knee += lower;
+            *a = ceiling(self.drive * *a, self.knee);
+            *b = ceiling(self.drive * *b, self.knee);
+        }
     }
 }
 
-/// Straight up to −3 dBFS, then bends, never reaching 0.
+/// Where the ceiling bends without any glue: −3 dBFS.
+const KNEE: f32 = 0.708;
+
+/// Straight up to `knee`, then bends, never reaching 0 dBFS.
 #[inline]
-pub fn ceiling(x: f32) -> f32 {
-    const T: f32 = 0.708;
+fn ceiling(x: f32, knee: f32) -> f32 {
     let a = x.abs();
-    if a <= T {
+    if a <= knee {
         return x;
     }
-    let u = (a - T) / (1.0 - T);
-    let y = T + (1.0 - T) * 0.985 * u / (1.0 + u.powi(3)).cbrt();
+    let u = (a - knee) / (1.0 - knee);
+    let y = knee + (1.0 - knee) * 0.985 * u / (1.0 + u.powi(3)).cbrt();
     y.copysign(x)
 }

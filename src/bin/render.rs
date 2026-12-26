@@ -253,25 +253,36 @@ fn aims_tenor(notes: &[(f32, f32)]) -> Vec<Option<f32>> {
 }
 
 fn tune() {
+    const N: usize = STRENGTHS.len();
     let _ftz = NoDenormals::new();
     let table = |name: &str, first: i32, count: usize, f: &Aims<'_>| {
         let notes: Vec<(f32, f32)> = (0..count).flat_map(|k| STRENGTHS.map(|d| ((first + k as i32) as f32, d))).collect();
         let mut got = f(&notes);
+        // Nobody needs a semitone more or less for the same note a step
+        // softer: that one has been heard on another resonance.
+        for i in (0..got.len()).filter(|i| i % N + 1 < N) {
+            if let (Some(a), Some(b)) = (got[i], got[i + 1])
+                && (1200.0 * (a / b).log2()).abs() > 100.0
+            {
+                got[i] = None;
+            }
+        }
         let bad: Vec<String> = notes.iter().zip(&got).filter(|x| x.1.is_none()).map(|((k, d), _)| format!("{k}/{d}")).collect();
         println!("{name}: {} of {} notes do not settle {}", bad.len(), notes.len(), bad.join(" "));
         // Borrow from the next strength, or the next key, that did.
+        let heard = got.clone();
         for i in 0..got.len() {
             if got[i].is_none() {
-                let near = (0..got.len()).filter(|j| got[*j].is_some()).min_by_key(|&j| 3 * (i / 4).abs_diff(j / 4) + (i % 4).abs_diff(j % 4));
-                got[i] = near.and_then(|j| got[j]).or(Some(0.97));
+                let near = (0..got.len()).filter(|j| heard[*j].is_some()).min_by_key(|&j| 3 * (i / N).abs_diff(j / N) + (i % N).abs_diff(j % N));
+                got[i] = near.and_then(|j| heard[j]).or(Some(0.97));
             }
         }
-        got.chunks(4).map(|r| format!("    [{}],\n", r.iter().map(|x| format!("{:.5}", x.expect("filled"))).collect::<Vec<_>>().join(", "))).collect::<String>()
+        got.chunks(N).map(|r| format!("    [{}],\n", r.iter().map(|x| format!("{:.5}", x.expect("filled"))).collect::<Vec<_>>().join(", "))).collect::<String>()
     };
     let horns = [(Horn::Trumpet, 42), (Horn::Trombone, 46), (Horn::Sousaphone, 41)].map(|(h, n)| table(&format!("{h:?}"), FIRST[h as usize], n, &|x| aims(h, x)));
     let tenor = table("Tenor", FIRST_TENOR, 39, &aims_tenor);
     let text = format!(
-        "// Written by `secondbrass-render tune`: every horn has played every note at\n// four strengths and listened. Do not edit.\n#[rustfmt::skip]\npub static TABLE: [&[[f32; 4]]; 3] = [\n{}];\n#[rustfmt::skip]\npub static TENOR: &[[f32; 4]] = &[\n{tenor}];\n",
+        "// Written by `secondbrass-render tune`: every horn has played every note at\n// {N} strengths and listened. Do not edit.\n#[rustfmt::skip]\npub static TABLE: [&[[f32; {N}]]; 3] = [\n{}];\n#[rustfmt::skip]\npub static TENOR: &[[f32; {N}]] = &[\n{tenor}];\n",
         horns.map(|h| format!("    &[\n{}    ],\n", h.replace("    [", "        ["))).concat()
     );
     std::fs::write("src/dsp/tuning_table.rs", text).expect("run it from the root of the repository");
@@ -279,11 +290,12 @@ fn tune() {
 
 /// Everybody at once, for as long as it takes to be sure.
 fn bench() {
-    let v = SecondBrassParams::new().values();
+    let full = SecondBrassParams::new().values();
     let secs = 20.0;
-    let mut full = v;
-    for (k, x) in [("trumpets", 3.0), ("trombones", 4.0)] {
-        full.set(k, x);
+    // Out in the street there are fewer of them, but there is a street.
+    let mut v = full;
+    for (k, x) in [("trumpets", 2.0), ("trombones", 2.0), ("place", 2.0), ("far", 0.3)] {
+        v.set(k, x);
     }
     let mut tutti = String::new();
     for i in 0..(secs / 0.5) as usize {
@@ -309,12 +321,14 @@ fn bench() {
         v
     };
     let line = |keys: &[u8]| {
-        let mut s: Score = (0..(secs / 0.5) as usize).flat_map(|i| keys.iter().enumerate().flat_map(move |(j, k)| events(&format!("{}:{}:0.4:0.9", i as f64 * 0.5 + 0.125 * j as f64, k + i as u8 % 3)))).collect();
+        // (Drums stay on their keys.)
+        let by = if keys.len() > 1 || keys[0] == 39 { 1 } else { 3 };
+        let mut s: Score = (0..(secs / 0.5) as usize).flat_map(|i| keys.iter().enumerate().flat_map(move |(j, k)| events(&format!("{}:{}:0.4:0.9", i as f64 * 0.5 + 0.125 * j as f64, k + i as u8 % by)))).collect();
         s.sort_by(|a, b| a.0.total_cmp(&b.0));
         s
     };
     let mut costs = Vec::new();
-    for (name, role, keys) in [("trumpets", 2.0, &[70u8][..]), ("trombones", 3.0, &[58]), ("tenor", 4.0, &[62]), ("sousaphone", 5.0, &[34]), ("drums", 6.0, &[36, 38, 51, 38])] {
+    for (name, role, keys) in [("trumpets", 2.0, &[70u8][..]), ("trombones", 3.0, &[58]), ("tenor", 4.0, &[62]), ("sousaphone", 5.0, &[34]), ("drums", 6.0, &[36, 38, 51, 38]), ("claps", 6.0, &[39])] {
         costs.push((name, least(&with(&[("role", role), ("room", 0.0)]), &line(keys), 48_000.0)));
     }
     costs.push(("the street", least(&with(&[("role", 6.0)]), &line(&[36, 38, 51, 38]), 48_000.0) - costs[4].1));
@@ -355,7 +369,7 @@ fn main() {
     eprintln!("{out}: {secs:.1} s in {took:.2} s ({:.1} times real time), {}", secs / took, levels(&sound));
     write(out, fs, &sound);
     if stems {
-        const FADERS: [&str; 7] = ["lv_trumpets", "lv_trombones", "lv_tenor", "lv_sousaphone", "lv_snare", "lv_drum", "lv_cymbal"];
+        const FADERS: [&str; 8] = ["lv_trumpets", "lv_trombones", "lv_tenor", "lv_sousaphone", "lv_snare", "lv_drum", "lv_cymbal", "lv_claps"];
         for keep in FADERS {
             let mut v = v;
             FADERS.iter().filter(|k| **k != keep).for_each(|k| {

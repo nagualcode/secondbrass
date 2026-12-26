@@ -80,13 +80,13 @@ pub fn touch(d: &Design, stroke: Stroke) -> Touch {
         (Kind::Bass, Stroke::Rim) => Touch { hoop: 0.75, speed: 7.0, mass: 0.02, at: 1.0, grain: 0.012, grain_time: 0.0016, grain_top: 8000.0, ..STICK },
         (Kind::Bass, _) => MALLET,
         (Kind::Snare, Stroke::Open) => STICK,
-        (Kind::Snare, Stroke::Accent) => Touch { at: 0.36, line: 0.035, speed: 10.5, hoop: 0.8, shell: 0.06, ..STICK },
+        (Kind::Snare, Stroke::Accent) => Touch { at: 0.36, line: 0.035, speed: 10.5, hoop: 0.4, shell: 0.06, ..STICK },
         (Kind::Snare, Stroke::Muted) => Touch { hand: 75.0, ..STICK },
-        (Kind::Snare, Stroke::Rim) => Touch { hoop: 1.0, speed: 8.0, at: 1.0, grain: 0.012, grain_time: 0.0016, ..STICK },
+        (Kind::Snare, Stroke::Rim) => Touch { hoop: 0.45, speed: 8.0, at: 1.0, grain: 0.006, grain_time: 0.0016, ..STICK },
         (Kind::Snare, Stroke::Buzz) => Touch { mass: 0.022, speed: 5.5, press: 6.5, dwell: 0.115, at: 0.30, ..STICK },
         // The shank against the edge, the tip on the dome, a hand on the
         // bronze.
-        (Kind::Cymbal, Stroke::Accent) => Touch { mass: 0.050, k: 3.5e8, lambda: 0.10, at: 0.97, wander: 0.01, speed: 4.5, ..TIP },
+        (Kind::Cymbal, Stroke::Accent) => Touch { mass: 0.050, k: 3.5e8, lambda: 0.10, at: 0.97, wander: 0.01, speed: 7.0, ..TIP },
         (Kind::Cymbal, Stroke::Rim) => Touch { at: 0.16, wander: 0.03, ..TIP },
         (Kind::Cymbal, Stroke::Muted) => Touch { hand: 42.0, ..TIP },
         (Kind::Cymbal, _) => TIP,

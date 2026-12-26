@@ -16,6 +16,7 @@ pub mod horn;
 pub mod horns;
 pub mod kit;
 pub mod mouth;
+pub mod people;
 pub mod player;
 pub mod quick;
 pub mod rng;

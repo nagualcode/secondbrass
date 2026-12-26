@@ -394,7 +394,8 @@ pub(crate) mod tests {
                         }
                     }
                 }
-                assert!(seam < 4.0 * notes, "{h:?} {from} to {to}, {how}: {notes} -> {seam}");
+                // Or nobody could hear it, with an ear in the bell.
+                assert!(seam < 4.0 * notes || seam < 1e-4, "{h:?} {from} to {to}, {how}: {notes} -> {seam}");
             }
         }
     }

@@ -282,6 +282,8 @@ impl Drum {
         bank::set_tension(self.simd, &mut self.blocks, 1.0);
         self.pass = 0;
         self.ready = None;
+        // What it was struck with is still in the skin.
+        self.pull();
     }
 
     pub fn hit(&mut self, b: Blow) {
@@ -377,9 +379,13 @@ impl Drum {
     /// `tick` counts the times it could be looked at, on a clock that all the
     /// drums go by; how often it need be depends on how much there is.
     fn look(&mut self, tick: u32) {
-        if tick & self.pass != 0 && !self.touched() {
-            return;
+        if tick & self.pass == 0 || self.touched() {
+            self.pull();
         }
+    }
+
+    /// As tight as it is with what is ringing in it.
+    fn pull(&mut self) {
         let ringing = self.first + self.awake.div_ceil(EIGHTS);
         let from = if self.held { 0 } else { self.first };
         if from < ringing {

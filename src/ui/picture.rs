@@ -1,5 +1,5 @@
-//! The picture: the band on its way past six house-fronts, all of it cut
-//! from painted paper.
+//! The picture: the band on its way past seven house-fronts, and whoever
+//! follows it, all of it cut from painted paper.
 //!
 //! Every figure is somebody. Touch one and he goes home; what stays behind
 //! is the hole he was cut from, and touching that brings him back. The disc
@@ -14,6 +14,7 @@ use super::paint::*;
 use crate::dsp::band::{SEATS, SOUSA, TENOR, TROMBONES, TRUMPETS};
 use crate::dsp::kit::PIECES;
 use crate::dsp::mouth::{Horn, Mouth, hz};
+use crate::dsp::people::PEOPLE;
 use crate::params::SecondBrassParamsParamId as P;
 use crate::params::{load_f32, take_f32};
 use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
@@ -32,11 +33,12 @@ pub enum Wall {
     Sousaphone,
     Snare,
     Bass,
+    Claps,
 }
 
-const WALLS: [Wall; 6] = [Wall::Trombones, Wall::Trumpets, Wall::Tenor, Wall::Sousaphone, Wall::Snare, Wall::Bass];
+const WALLS: [Wall; 7] = [Wall::Trombones, Wall::Trumpets, Wall::Tenor, Wall::Sousaphone, Wall::Snare, Wall::Bass, Wall::Claps];
 /// Room each of them takes, against its height.
-const ROOM: [f32; 6] = [3.0, 2.35, 1.25, 1.35, 1.20, 1.45];
+const ROOM: [f32; 7] = [2.95, 2.30, 1.25, 1.50, 1.20, 1.45, 1.75];
 
 pub struct House {
     pub wall: Wall,
@@ -50,7 +52,7 @@ pub struct House {
 
 impl House {
     pub fn name(&self) -> &'static str {
-        ["Trombones", "Trumpets", "Tenor", "Sousaphone", "Snare", "Bass drum"][self.wall as usize]
+        ["Trombones", "Trumpets", "Tenor", "Sousaphone", "Snare", "Bass drum", "Claps"][self.wall as usize]
     }
 
     /// The parameter that says who is out, and how many can be.
@@ -62,16 +64,17 @@ impl House {
             Wall::Sousaphone => (P::Sousaphone, 1),
             Wall::Snare => (P::Snare, 1),
             Wall::Bass => (P::Drum, 1),
+            Wall::Claps => (P::Claps, PEOPLE),
         }
     }
 
     pub fn mix(&self) -> (P, P) {
-        [(P::LvTrombones, P::PanTrombones), (P::LvTrumpets, P::PanTrumpets), (P::LvTenor, P::PanTenor), (P::LvSousaphone, P::PanSousaphone), (P::LvSnare, P::PanSnare), (P::LvDrum, P::PanDrum)][self.wall as usize]
+        [(P::LvTrombones, P::PanTrombones), (P::LvTrumpets, P::PanTrumpets), (P::LvTenor, P::PanTenor), (P::LvSousaphone, P::PanSousaphone), (P::LvSnare, P::PanSnare), (P::LvDrum, P::PanDrum), (P::LvClaps, P::PanClaps)][self.wall as usize]
     }
 
     /// What can be touched of somebody.
     pub fn touch(&self, i: usize) -> Rect {
-        let w = (self.r.width() / self.spots.len() as f32).min(0.62 * self.tall);
+        let w = (self.r.width() / self.spots.len() as f32).min(0.62 * self.tall).max(10.0);
         Rect::from_min_max(pos2(self.spots[i].x - 0.5 * w, self.spots[i].y - 1.05 * self.tall), pos2(self.spots[i].x + 0.5 * w, self.spots[i].y)).intersect(self.r)
     }
 
@@ -82,7 +85,7 @@ impl House {
     }
 }
 
-/// Six walls in one row, or in two where that makes for taller people.
+/// Seven walls in one row, or in two where that makes for taller people.
 pub fn houses(a: Rect) -> Vec<House> {
     if a.height() < 24.0 || a.width() < 60.0 {
         return Vec::new();
@@ -91,7 +94,7 @@ pub fn houses(a: Rect) -> Vec<House> {
     let a = a.shrink2(vec2(gap, 0.0));
     let tall = |n: f32, rows: f32| (0.80 * (a.height() / rows - gap)).min(a.width() / n / 0.56);
     let one = tall(ROOM.iter().sum::<f32>(), 1.0);
-    let rows: &[&[usize]] = if tall(5.4, 2.0) > 1.08 * one { &[&[0, 1], &[2, 3, 4, 5]] } else { &[&[0, 1, 2, 3, 4, 5]] };
+    let rows: &[&[usize]] = if tall(7.15, 2.0) > 1.08 * one { &[&[0, 1], &[2, 3, 4, 5, 6]] } else { &[&[0, 1, 2, 3, 4, 5, 6]] };
     let h = (a.height() - gap * (rows.len() - 1) as f32) / rows.len() as f32;
     let mut out = Vec::new();
     for (j, row) in rows.iter().enumerate() {
@@ -112,6 +115,7 @@ fn house(wall: Wall, r: Rect) -> House {
     let n = match wall {
         Wall::Trombones => TROMBONES,
         Wall::Trumpets => TRUMPETS,
+        Wall::Claps => PEOPLE,
         _ => 1,
     };
     let name = name_height(r);
@@ -124,10 +128,32 @@ fn house(wall: Wall, r: Rect) -> House {
         Wall::Tenor => 0.44,
         Wall::Sousaphone | Wall::Bass => 0.53,
         Wall::Snare => 0.48,
+        Wall::Claps => 0.5,
     };
+    if wall == Wall::Claps {
+        return crowd(r, ground);
+    }
     let spots = (0..n).map(|i| pos2(r.left() + (i as f32 + place) * each, ground - 0.05 * tall * (i % 2) as f32)).collect();
     let (m, top) = ((0.09 * r.width()).max(8.0), r.top() + (0.07 * r.height()).max(8.0));
     let mut h = House { wall, r, spots, tall, sun: Handle { x: None, y: None, rest: r.center() } };
+    let (level, pan) = h.mix();
+    h.sun = Handle { x: Some((pan, r.left() + m, r.right() - m)), y: Some((level, ground - 0.06 * r.height(), top)), rest: r.center() };
+    h
+}
+
+/// The people behind the band: half of them in front, the others looking
+/// over their shoulders. Everybody has a strip of the wall to be touched in.
+fn crowd(r: Rect, ground: f32) -> House {
+    let each = r.width() / (PEOPLE as f32 + 0.6);
+    let tall = (0.70 * (ground - r.top())).min(4.7 * each);
+    let spots = (0..PEOPLE)
+        .map(|i| {
+            let (row, k) = (i / (PEOPLE / 2), i % (PEOPLE / 2));
+            pos2(r.left() + (2 * k + row) as f32 * each + 0.8 * each, ground - 0.03 * tall * (k % 2) as f32 - 0.25 * tall * row as f32)
+        })
+        .collect();
+    let (m, top) = ((0.09 * r.width()).max(8.0), r.top() + (0.07 * r.height()).max(8.0));
+    let mut h = House { wall: Wall::Claps, r, spots, tall, sun: Handle { x: None, y: None, rest: r.center() } };
     let (level, pan) = h.mix();
     h.sun = Handle { x: Some((pan, r.left() + m, r.right() - m)), y: Some((level, ground - 0.06 * r.height(), top)), rest: r.center() };
     h
@@ -174,7 +200,7 @@ pub fn picture(ui: &mut Ui, ctx: &Ctx, k: Look, a: Rect) -> bool {
         }
     }
     for p in 0..PIECES {
-        m.drums[p] = (m.drums[p] * (-dt / 0.10).exp()).max(sight(take_f32(&sh.drums[p]), [16.0, 30.0, 14.0, 10.0, 8.0][p]));
+        m.drums[p] = (m.drums[p] * (-dt / 0.10).exp()).max(sight(take_f32(&sh.drums[p]), [8.0, 18.0, 9.0, 4.0, 24.0, 24.0][p]));
     }
     let busy = m.horns.iter().chain(&m.drums).fold(0.0f32, |a, b| a.max(*b));
     let moves = busy > 0.01;
@@ -220,7 +246,8 @@ pub fn picture(ui: &mut Ui, ctx: &Ctx, k: Look, a: Rect) -> bool {
         let grip = (0.070 * size).max(0.6);
         disc(pt, c, size * if held { 1.12 } else { 1.0 }, 300 + i as u32, g.sun[i]);
         let hole = mix(wall, if wall.r() as u32 + wall.g() as u32 + wall.b() as u32 > 330 { Color32::BLACK } else { Color32::WHITE }, 0.13);
-        for (s, foot) in h.spots.iter().enumerate() {
+        // Those at the back first.
+        for (s, foot) in h.spots.iter().enumerate().rev().filter(|_| h.wall == Wall::Claps).chain(h.spots.iter().enumerate().filter(|_| h.wall != Wall::Claps)) {
             let here = s < out;
             let seat = match h.wall {
                 Wall::Trumpets => Some(s),
@@ -250,6 +277,7 @@ pub fn picture(ui: &mut Ui, ctx: &Ctx, k: Look, a: Rect) -> bool {
                 Wall::Sousaphone => f.sousaphone(k),
                 Wall::Snare => f.snare(m.drums[1], g),
                 Wall::Bass => f.bass(m.drums[0], m.drums[2], g),
+                Wall::Claps => f.clap(m.drums[4 + s % 2], s, g),
             }
         }
         if let Some((st, r)) = &star {
@@ -347,8 +375,17 @@ impl Figure<'_> {
         limb(self.pt, &if n > 0 { bend(&pts, n) } else { pts }, |u| wide(u) * self.h, col);
     }
 
-    /// Legs, trunk, head and cap. Returns the middle of the head.
+    /// Legs, trunk, head and the band's cap. Returns the middle of the head.
     fn stand(&self) -> (f32, f32) {
+        let head = self.stand_bare(self.body);
+        let c = self.body;
+        self.cut(&[(head.0 - 0.060, head.1 + 0.050), (head.0 + 0.045, head.1 + 0.056)], 0, |_| 0.052, c);
+        self.cut(&[(head.0 + 0.020, head.1 + 0.026), (head.0 + 0.105, head.1 + 0.018)], 0, |_| 0.017, c);
+        head
+    }
+
+    /// The same without the cap, in a shirt.
+    fn stand_bare(&self, shirt: Color32) -> (f32, f32) {
         let s = self.sway;
         let up = 0.05 * s.abs();
         let hip = (0.035 * s, 0.47);
@@ -360,12 +397,9 @@ impl Figure<'_> {
         self.cut(&[(-0.095 - 0.3 * l, 0.022 + l), (-0.030 - 0.3 * l, 0.018 + l)], 0, |_| 0.040, c);
         self.cut(&[(0.075 + 0.3 * r, 0.022 + r), (0.140 + 0.3 * r, 0.018 + r)], 0, |_| 0.040, c);
         let neck = (0.015 * s, 0.790 + 0.2 * up);
-        self.cut(&[hip, (0.03 * s, 0.62), neck], 10, |u| 0.150 + 0.050 * (PI * u).sin() - 0.055 * u * u, c);
+        self.cut(&[hip, (0.03 * s, 0.62), neck], 10, |u| 0.150 + 0.050 * (PI * u).sin() - 0.055 * u * u, shirt);
         let head = (neck.0 + 0.012, neck.1 + 0.082);
         self.pt.circle_filled(self.at(head.0, head.1), 0.058 * self.h, c);
-        // The band's cap.
-        self.cut(&[(head.0 - 0.060, head.1 + 0.050), (head.0 + 0.045, head.1 + 0.056)], 0, |_| 0.052, c);
-        self.cut(&[(head.0 + 0.020, head.1 + 0.026), (head.0 + 0.105, head.1 + 0.018)], 0, |_| 0.017, c);
         head
     }
 
@@ -519,6 +553,32 @@ impl Figure<'_> {
             text(f.pt, k, bell - vec2(0.0, 0.56 * r * f.h), Align2::CENTER_CENTER, "2nd", k.brush(size), f.body, 2.0 * r * f.h);
             text(f.pt, k, bell + vec2(0.0, 0.56 * r * f.h), Align2::CENTER_CENTER, "brass", k.brush(size), f.body, 2.0 * r * f.h);
         }
+    }
+
+    /// Hands over the head; one has a parasol, as somebody always does.
+    fn clap(&self, hit: f32, s: usize, g: &Paper) {
+        let lean = 0.020 * self.sway;
+        let own = [self.brass, g.sign[0], self.leaf, g.sun[6]][(s + s / 4) % 4];
+        let shirt = if self.here { own } else { self.body };
+        let head = self.stand_bare(shirt);
+        let gap = if self.here { 0.115 * (1.0 - hit).powi(2) + 0.012 } else { 0.05 };
+        let (x, y) = (head.0 + lean, head.1 + 0.165 - 0.03 * hit);
+        if s == 2 {
+            // One hand for the parasol.
+            let top = (x + 0.02, y + 0.115);
+            self.cut(&[(x + 0.055, y - 0.10), top], 0, |_| 0.012, if self.here { g.sign[0] } else { self.shade });
+            let c = self.at(top.0, top.1 - 0.035);
+            let half = |r: f32, up: f32| curve(14, |u| c + self.h * vec2(-r * (PI * u).cos(), -up * (PI * u).sin()));
+            ribbon(self.pt, &half(0.185, 0.125), &(0..=14).map(|i| c + self.h * vec2(-0.185 * (PI * i as f32 / 14.0).cos(), 0.018 * (5.0 * PI * i as f32 / 14.0).sin().abs())).collect::<Vec<_>>(), if self.here { self.leaf } else { self.brass });
+            self.arm((0.05, 0.745), (0.115, 0.84), (x + 0.055, y - 0.085));
+            self.arm((-0.05, 0.745), (-0.13, 0.82), (x - 0.10 - 0.3 * gap, y - 0.05));
+            return;
+        }
+        if self.here && hit > 0.05 {
+            burst(self.pt, self.at(x, y + 0.01), 7, 0.030 * self.h, |j| self.h * (0.045 + 0.075 * hit * (0.7 + 0.6 * hash(self.seed * 9 + j as u32))), 0.3 * self.sway, self.leaf);
+        }
+        self.arm((-0.05, 0.745), (-0.125, 0.86), (x - gap, y));
+        self.arm((0.05, 0.745), (0.125, 0.86), (x + gap, y));
     }
 
     fn snare(&self, hit: f32, g: &Paper) {

@@ -71,9 +71,9 @@ pub struct SecondBrassParams {
     pub mpe: BoolParam,
 
     // ---- who is out today ----------------------------------------------
-    #[param(name = "Trumpets", group = "Band", range = "discrete(0, 3)", default = 2)]
+    #[param(name = "Trumpets", group = "Band", range = "discrete(0, 3)", default = 3)]
     pub trumpets: IntParam,
-    #[param(name = "Trombones", group = "Band", range = "discrete(0, 4)", default = 2)]
+    #[param(name = "Trombones", group = "Band", range = "discrete(0, 4)", default = 4)]
     pub trombones: IntParam,
     #[param(name = "Tenor", group = "Band", default = 1)]
     pub tenor: BoolParam,
@@ -83,6 +83,9 @@ pub struct SecondBrassParams {
     pub snare: BoolParam,
     #[param(name = "Bass Drum", group = "Band", default = 1)]
     pub drum: BoolParam,
+    /// The people behind the band: how many of them clap.
+    #[param(name = "Claps", group = "Band", range = "discrete(0, 8)", default = 8)]
+    pub claps: IntParam,
     #[param(name = "Trumpets Level", short_name = "Tp Level", group = "Mix", range = "linear(-24, 12)", default = 0.0, unit = "dB")]
     pub lv_trumpets: FloatParam,
     #[param(name = "Trombones Level", short_name = "Tb Level", group = "Mix", range = "linear(-24, 12)", default = 0.0, unit = "dB")]
@@ -97,6 +100,8 @@ pub struct SecondBrassParams {
     pub lv_drum: FloatParam,
     #[param(name = "Cymbal Level", short_name = "Cy Level", group = "Mix", range = "linear(-24, 12)", default = 0.0, unit = "dB")]
     pub lv_cymbal: FloatParam,
+    #[param(name = "Claps Level", short_name = "Cl Level", group = "Mix", range = "linear(-24, 12)", default = 0.0, unit = "dB")]
+    pub lv_claps: FloatParam,
     #[param(name = "Trumpets Pan", short_name = "Tp Pan", group = "Mix", range = "linear(-1, 1)", default = 0.45, format = "fmt_pan")]
     pub pan_trumpets: FloatParam,
     #[param(name = "Trombones Pan", short_name = "Tb Pan", group = "Mix", range = "linear(-1, 1)", default = -0.45, format = "fmt_pan")]
@@ -109,6 +114,8 @@ pub struct SecondBrassParams {
     pub pan_snare: FloatParam,
     #[param(name = "Bass Drum Pan", short_name = "BD Pan", group = "Mix", range = "linear(-1, 1)", default = -0.02, format = "fmt_pan")]
     pub pan_drum: FloatParam,
+    #[param(name = "Claps Pan", short_name = "Cl Pan", group = "Mix", range = "linear(-1, 1)", default = 0.0, format = "fmt_pan")]
+    pub pan_claps: FloatParam,
 
     // ---- how they play -------------------------------------------------
     /// Harder or softer than the keys say, in dynamic marks.
@@ -138,7 +145,7 @@ pub struct SecondBrassParams {
     pub swell: FloatParam,
     /// How far they are from each other, in time and in tune, and how far
     /// each of them is from standing still.
-    #[param(name = "Loose", group = "Style", range = "linear(0, 1)", default = 0.35, unit = "%")]
+    #[param(name = "Loose", group = "Style", range = "linear(0, 1)", default = 0.45, unit = "%")]
     pub loose: FloatParam,
     #[param(name = "Air", group = "Style", range = "linear(0, 1)", default = 0.3, unit = "%")]
     pub air: FloatParam,
@@ -146,7 +153,7 @@ pub struct SecondBrassParams {
     #[param(name = "Brass", group = "Style", range = "linear(0, 2)", default = 1.0, unit = "%")]
     pub edge: FloatParam,
     /// Bells towards us, or up the street.
-    #[param(name = "Aim", group = "Style", range = "linear(0, 1)", default = 0.25, format = "fmt_aim")]
+    #[param(name = "Aim", group = "Style", range = "linear(0, 1)", default = 0.15, format = "fmt_aim")]
     pub aim: FloatParam,
     #[param(name = "Concert Pitch", short_name = "Pitch", group = "Style", range = "linear(415, 466)", default = 440.0, format = "fmt_a4")]
     pub a4: FloatParam,
@@ -155,28 +162,28 @@ pub struct SecondBrassParams {
     #[param(name = "Bass Drum Tune", short_name = "BD Tune", group = "Drums", range = "linear(-7, 7)", default = 0.0, format = "fmt_tune")]
     pub drum_tune: FloatParam,
     /// The pillow in it.
-    #[param(name = "Muffle", group = "Drums", range = "linear(0, 1)", default = 0.35, unit = "%")]
+    #[param(name = "Muffle", group = "Drums", range = "linear(0, 1)", default = 0.10, unit = "%")]
     pub muffle: FloatParam,
     #[param(name = "Snare Tune", short_name = "Sn Tune", group = "Drums", range = "linear(-7, 7)", default = 0.0, format = "fmt_tune")]
     pub snare_tune: FloatParam,
     /// From loose to choked.
-    #[param(name = "Wires", group = "Drums", range = "linear(0, 1)", default = 0.45, format = "fmt_wires")]
+    #[param(name = "Wires", group = "Drums", range = "linear(0, 1)", default = 0.50, format = "fmt_wires")]
     pub wires: FloatParam,
     /// How long the cymbal is let ring, 100 % as built.
     #[param(name = "Cymbal Ring", short_name = "Ring", group = "Drums", range = "linear(0.05, 2)", default = 1.0, unit = "%")]
     pub ring: FloatParam,
 
     // ---- where ---------------------------------------------------------
-    #[param(name = "Place", group = "Place", default = 2)]
+    #[param(name = "Place", group = "Place", default = 0)]
     pub place: EnumParam<PlaceP>,
     #[param(name = "Room", group = "Place", range = "linear(0, 1)", default = 0.45, unit = "%")]
     pub room: FloatParam,
     /// From arm's length to the end of the block.
-    #[param(name = "Distance", group = "Place", range = "linear(0, 1)", default = 0.3, unit = "%")]
+    #[param(name = "Distance", group = "Place", range = "linear(0, 1)", default = 0.08, unit = "%")]
     pub far: FloatParam,
-    #[param(name = "Glue", group = "Place", range = "linear(0, 1)", default = 0.3, unit = "%")]
+    #[param(name = "Glue", group = "Place", range = "linear(0, 1)", default = 0.55, unit = "%")]
     pub glue: FloatParam,
-    #[param(name = "Output", group = "Place", range = "linear(-24, 12)", default = 0.0, unit = "dB")]
+    #[param(name = "Output", group = "Place", range = "linear(-24, 12)", default = -3.5, unit = "dB")]
     pub output: FloatParam,
 
     #[skip]
@@ -285,6 +292,7 @@ controls!(
     sousaphone,
     snare,
     drum,
+    claps,
     lv_trumpets,
     lv_trombones,
     lv_tenor,
@@ -292,12 +300,14 @@ controls!(
     lv_snare,
     lv_drum,
     lv_cymbal,
+    lv_claps,
     pan_trumpets,
     pan_trombones,
     pan_tenor,
     pan_sousaphone,
     pan_snare,
     pan_drum,
+    pan_claps,
     blow,
     tongue,
     slide,
@@ -425,9 +435,18 @@ impl Values {
                 edge: f(v!(s, edge)),
                 pitch: f(1200.0 * (v!(s, a4) / 440.0).log2()),
             },
-            tone: Tone { bass: f(v!(s, drum_tune)), snare: f(v!(s, snare_tune)), muffle: f(v!(s, muffle)), wires: f(v!(s, wires)), ring: f(v!(s, ring)) },
-            level: [db(v!(s, lv_trumpets), 1.0), db(v!(s, lv_trombones), 1.0), db(v!(s, lv_tenor), 1.0), db(v!(s, lv_sousaphone), 1.0), db(v!(s, lv_snare), v!(s, snare)), db(v!(s, lv_drum), v!(s, drum)), db(v!(s, lv_cymbal), v!(s, drum))],
-            pan: [f(v!(s, pan_trumpets)), f(v!(s, pan_trombones)), f(v!(s, pan_tenor)), f(v!(s, pan_sousaphone)), f(v!(s, pan_snare)), f(v!(s, pan_drum)), f(v!(s, pan_drum)) - 0.06],
+            tone: Tone { bass: f(v!(s, drum_tune)), snare: f(v!(s, snare_tune)), muffle: f(v!(s, muffle)), wires: f(v!(s, wires)), ring: f(v!(s, ring)), claps: n(v!(s, claps)), loose: f(v!(s, loose)) },
+            level: [
+                db(v!(s, lv_trumpets), 1.0),
+                db(v!(s, lv_trombones), 1.0),
+                db(v!(s, lv_tenor), 1.0),
+                db(v!(s, lv_sousaphone), 1.0),
+                db(v!(s, lv_snare), v!(s, snare)),
+                db(v!(s, lv_drum), v!(s, drum)),
+                db(v!(s, lv_cymbal), v!(s, drum)),
+                db(v!(s, lv_claps), 1.0),
+            ],
+            pan: [f(v!(s, pan_trumpets)), f(v!(s, pan_trombones)), f(v!(s, pan_tenor)), f(v!(s, pan_sousaphone)), f(v!(s, pan_snare)), f(v!(s, pan_drum)), f(v!(s, pan_drum)) - 0.06, f(v!(s, pan_claps))],
             aim: f(v!(s, aim)),
             far: f(v!(s, far)),
             place: PLACES[n(v!(s, place)).min(3)],
@@ -454,7 +473,7 @@ impl Default for UiShared {
     }
 }
 
-const _: () = assert!(SECTIONS == 7);
+const _: () = assert!(SECTIONS == 8);
 
 #[inline]
 pub fn store_f32(a: &AtomicU32, v: f32) {

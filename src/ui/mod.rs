@@ -1,4 +1,4 @@
-//! The editor. Painted paper and a pair of scissors: the band goes past six
+//! The editor. Painted paper and a pair of scissors: the band goes past seven
 //! house-fronts (see [`picture`]), and under it, on a page written with a
 //! brush, every control is a sheet with a shape laid on it.
 //!
